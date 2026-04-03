@@ -37,9 +37,12 @@ export default function MapView({
   const routeMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const clickPinRef = useRef<mapboxgl.Marker | null>(null);
   const onItineraryMarkerClickRef = useRef(onItineraryMarkerClick);
+  const onMapClickRef = useRef(onMapClick);
   const [webGLError, setWebGLError] = useState(false);
+  const [mapLoaded, setMapLoaded] = useState(false);
 
   useEffect(() => { onItineraryMarkerClickRef.current = onItineraryMarkerClick; }, [onItineraryMarkerClick]);
+  useEffect(() => { onMapClickRef.current = onMapClick; }, [onMapClick]);
 
   const clearMarkers = useCallback(() => {
     markersRef.current.forEach((m) => m.remove());
@@ -78,11 +81,12 @@ export default function MapView({
 
     map.on("load", () => {
       mapRef.current = map;
+      setMapLoaded(true);
       onMapReady?.(map);
     });
 
     map.on("click", (e) => {
-      onMapClick?.({ lng: e.lngLat.lng, lat: e.lngLat.lat });
+      onMapClickRef.current?.({ lng: e.lngLat.lng, lat: e.lngLat.lat });
     });
 
     map.on("error", () => {});
@@ -92,13 +96,14 @@ export default function MapView({
       clearRouteMarkers();
       map.remove();
       mapRef.current = null;
+      setMapLoaded(false);
     };
   }, []);
 
   // Saved place markers
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.loaded()) return;
+    if (!map || !mapLoaded) return;
     clearMarkers();
 
     savedPlaces.forEach((place) => {
@@ -110,7 +115,7 @@ export default function MapView({
       el.addEventListener("click", () => onPlaceMarkerClick?.(place));
       markersRef.current.push(marker);
     });
-  }, [savedPlaces, clearMarkers, onPlaceMarkerClick]);
+  }, [mapLoaded, savedPlaces, clearMarkers, onPlaceMarkerClick]);
 
   // Fly to selected place
   useEffect(() => {
@@ -147,7 +152,7 @@ export default function MapView({
   // Route + numbered markers for itinerary
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.loaded()) return;
+    if (!map || !mapLoaded) return;
     clearRouteMarkers();
 
     // Remove old route layer/source
@@ -254,7 +259,7 @@ export default function MapView({
         })
         .catch(() => {});
     }
-  }, [itineraryItems, routeMode, showRoute, clearRouteMarkers]);
+  }, [mapLoaded, itineraryItems, routeMode, showRoute, clearRouteMarkers]);
 
   if (webGLError) {
     return (
