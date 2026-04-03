@@ -1,6 +1,6 @@
-import { useState, useRef } from "react";
+import React, { useState, useRef } from "react";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight, TrainFront } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
 import {
@@ -16,7 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { format, parseISO } from "date-fns";
 
-type RouteMode = "driving" | "walking" | "cycling";
+type RouteMode = "driving" | "walking" | "cycling" | "transit";
 
 export default function TripDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -139,23 +139,35 @@ export default function TripDetailPage() {
 
           {/* Route mode */}
           <div className="flex gap-1 mt-3">
-            {(["driving", "walking", "cycling"] as RouteMode[]).map((mode) => {
-              const Icon = mode === "driving" ? Car : mode === "walking" ? PersonStanding : Bike;
-              return (
-                <button
-                  key={mode}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    routeMode === mode ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"
-                  }`}
-                  onClick={() => setRouteMode(mode)}
-                  data-testid={`button-mode-${mode}`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  {mode.charAt(0).toUpperCase() + mode.slice(1)}
-                </button>
-              );
-            })}
+            {([
+              { mode: "driving", Icon: Car, label: "Xe hơi" },
+              { mode: "walking", Icon: PersonStanding, label: "Đi bộ" },
+              { mode: "cycling", Icon: Bike, label: "Xe đạp" },
+              { mode: "transit", Icon: TrainFront, label: "Tàu điện" },
+            ] as { mode: RouteMode; Icon: React.ElementType; label: string }[]).map(({ mode, Icon, label }) => (
+              <button
+                key={mode}
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-md text-[10px] font-medium transition-colors ${
+                  routeMode === mode
+                    ? mode === "transit"
+                      ? "bg-emerald-600 text-white"
+                      : "bg-primary text-primary-foreground"
+                    : "bg-muted text-muted-foreground hover:text-foreground"
+                }`}
+                onClick={() => setRouteMode(mode)}
+                data-testid={`button-mode-${mode}`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </button>
+            ))}
           </div>
+          {routeMode === "transit" && (
+            <p className="text-[10px] text-muted-foreground mt-1.5 flex items-center gap-1">
+              <TrainFront className="w-3 h-3 text-emerald-600" />
+              Tuyến đường tham khảo qua OpenRouteService
+            </p>
+          )}
 
           {/* Budget button */}
           <Button

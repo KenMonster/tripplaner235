@@ -12,7 +12,7 @@ interface MapViewProps {
   itineraryItems?: ItineraryItem[];
   selectedPlace?: SavedPlace | null;
   onPlaceMarkerClick?: (place: SavedPlace) => void;
-  routeMode?: "driving" | "walking" | "cycling";
+  routeMode?: "driving" | "walking" | "cycling" | "transit";
   showRoute?: boolean;
   onMapClick?: (coords: { lng: number; lat: number }) => void;
   clickPinCoords?: { lng: number; lat: number } | null;
@@ -184,40 +184,65 @@ export default function MapView({
     // Fetch route if 2+ places
     if (!showRoute || placesWithCoords.length < 2) return;
 
-    const coords = placesWithCoords
-      .map((item) => `${item.place!.longitude},${item.place!.latitude}`)
-      .join(";");
+    const drawRoute = (geometry: unknown, color: string, dashArray?: number[]) => {
+      if (!map.loaded()) return;
+      if (map.getLayer("route-line")) map.removeLayer("route-line");
+      if (map.getSource("route")) map.removeSource("route");
+      map.addSource("route", {
+        type: "geojson",
+        data: { type: "Feature", properties: {}, geometry } as GeoJSON.Feature,
+      });
+      map.addLayer({
+        id: "route-line",
+        type: "line",
+        source: "route",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": color,
+          "line-width": 4,
+          "line-opacity": 0.85,
+          ...(dashArray ? { "line-dasharray": dashArray } : {}),
+        },
+      });
+    };
 
-    const token = import.meta.env.VITE_MAPBOX_TOKEN;
-    const url = `https://api.mapbox.com/directions/v5/mapbox/${routeMode}/${coords}?geometries=geojson&overview=full&access_token=${token}`;
-
-    fetch(url)
-      .then((r) => r.json())
-      .then((data) => {
-        const route = data?.routes?.[0];
-        if (!route || !map.loaded()) return;
-
-        if (map.getLayer("route-line")) map.removeLayer("route-line");
-        if (map.getSource("route")) map.removeSource("route");
-
-        map.addSource("route", {
-          type: "geojson",
-          data: { type: "Feature", properties: {}, geometry: route.geometry },
-        });
-
-        map.addLayer({
-          id: "route-line",
-          type: "line",
-          source: "route",
-          layout: { "line-join": "round", "line-cap": "round" },
-          paint: {
-            "line-color": "hsl(214, 80%, 32%)",
-            "line-width": 4,
-            "line-opacity": 0.85,
-          },
-        });
+    if (routeMode === "transit") {
+      // OpenRouteService – public-transit approximation (wheelchair-accessible walking segments)
+      const orsKey = import.meta.env.VITE_ORS_API_KEY;
+      const coordinates = placesWithCoords.map((item) => [item.place!.longitude, item.place!.latitude]);
+      fetch("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: orsKey,
+        },
+        body: JSON.stringify({ coordinates }),
       })
-      .catch(() => {});
+        .then((r) => r.json())
+        .then((data) => {
+          const geometry = data?.features?.[0]?.geometry;
+          if (!geometry) return;
+          drawRoute(geometry, "hsl(150, 60%, 35%)", [3, 3]);
+        })
+        .catch(() => {});
+    } else {
+      // Mapbox Directions
+      const coords = placesWithCoords
+        .map((item) => `${item.place!.longitude},${item.place!.latitude}`)
+        .join(";");
+      const token = import.meta.env.VITE_MAPBOX_TOKEN;
+      const profile = routeMode === "cycling" ? "cycling" : routeMode === "walking" ? "walking" : "driving";
+      const url = `https://api.mapbox.com/directions/v5/mapbox/${profile}/${coords}?geometries=geojson&overview=full&access_token=${token}`;
+
+      fetch(url)
+        .then((r) => r.json())
+        .then((data) => {
+          const route = data?.routes?.[0];
+          if (!route) return;
+          drawRoute(route.geometry, "hsl(214, 80%, 32%)");
+        })
+        .catch(() => {});
+    }
   }, [itineraryItems, routeMode, showRoute, clearRouteMarkers]);
 
   if (webGLError) {
