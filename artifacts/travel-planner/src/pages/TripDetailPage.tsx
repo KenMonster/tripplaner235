@@ -61,6 +61,7 @@ export default function TripDetailPage() {
   const [formTagIds, setFormTagIds] = useState<number[]>([]);
   const [filterTagIds, setFilterTagIds] = useState<Set<number>>(new Set());
   const [editingPlace, setEditingPlace] = useState<SavedPlace | null>(null);
+  const [editFormName, setEditFormName] = useState("");
   const [editFormTagIds, setEditFormTagIds] = useState<number[]>([]);
   const [editFormCost, setEditFormCost] = useState("");
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
@@ -92,6 +93,7 @@ export default function TripDetailPage() {
     });
     const place = item.place as SavedPlace;
     setEditingPlace(place);
+    setEditFormName(place.name ?? "");
     setEditFormTagIds(place.tags?.map((t) => t.id) ?? []);
     setEditFormCost(place.estimatedCost != null ? String(place.estimatedCost) : "");
     // Dismiss any active map-click preview
@@ -109,6 +111,7 @@ export default function TripDetailPage() {
     const place = item.place as SavedPlace;
     if (place) {
       setEditingPlace(place);
+      setEditFormName(place.name ?? "");
       setEditFormTagIds(place.tags?.map((t) => t.id) ?? []);
       setEditFormCost(place.estimatedCost != null ? String(place.estimatedCost) : "");
       setClickPinCoords(null);
@@ -253,6 +256,7 @@ export default function TripDetailPage() {
 
   const dismissEdit = useCallback(() => {
     setEditingPlace(null);
+    setEditFormName("");
     setEditFormTagIds([]);
     setEditFormCost("");
   }, []);
@@ -262,7 +266,10 @@ export default function TripDetailPage() {
     try {
       await updatePlaceMutation.mutateAsync({
         id: editingPlace.id,
-        data: { estimatedCost: editFormCost !== "" ? Number(editFormCost) : null },
+        data: {
+          name: editFormName.trim() || editingPlace.name,
+          estimatedCost: editFormCost !== "" ? Number(editFormCost) : null,
+        },
       });
       await setPlaceTagsMutation.mutateAsync({ placeId: editingPlace.id, tagIds: editFormTagIds });
       queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
@@ -272,7 +279,7 @@ export default function TripDetailPage() {
     } catch {
       toast({ title: "Lỗi khi cập nhật", variant: "destructive" });
     }
-  }, [editingPlace, editFormCost, editFormTagIds, updatePlaceMutation, setPlaceTagsMutation, queryClient, tripId, dismissEdit, toast]);
+  }, [editingPlace, editFormName, editFormCost, editFormTagIds, updatePlaceMutation, setPlaceTagsMutation, queryClient, tripId, dismissEdit, toast]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -818,7 +825,12 @@ export default function TripDetailPage() {
           <div className="absolute bottom-4 right-4 bg-card border border-border rounded-xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 duration-200" style={{ width: "300px" }}>
             <div className="flex items-start justify-between gap-2 px-3.5 pt-3.5 pb-1">
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-foreground leading-snug line-clamp-1">{editingPlace.name}</p>
+                <input
+                  className="w-full text-sm font-semibold text-foreground leading-snug bg-transparent border-b border-transparent hover:border-border focus:border-primary focus:outline-none transition-colors truncate"
+                  value={editFormName}
+                  onChange={(e) => setEditFormName(e.target.value)}
+                  placeholder="Tên địa điểm"
+                />
                 <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">{editingPlace.address}</p>
               </div>
               <button
