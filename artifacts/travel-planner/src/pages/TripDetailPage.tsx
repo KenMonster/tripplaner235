@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2, Link2 } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2, Link2, ChevronLeft, ChevronRight } from "lucide-react";
 import { fmtCost } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
@@ -457,24 +457,46 @@ export default function TripDetailPage() {
         </div>
 
         {/* Day blocks */}
-        <div className="flex flex-wrap gap-2 p-3 border-b border-border">
-          {days.map((day) => (
-            <button
-              key={day.dayNumber}
-              onClick={() => { setActiveDay(day.dayNumber); setSelectedItemId(null); }}
-              data-testid={`tab-day-${day.dayNumber}`}
-              className={`flex flex-col items-center px-3 py-2 rounded-lg text-xs font-medium transition-all min-w-[52px] ${
-                activeDay === day.dayNumber
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
-            >
-              <span className="font-semibold">Day {day.dayNumber}</span>
-              <span className={`text-[10px] mt-0.5 ${activeDay === day.dayNumber ? "opacity-80" : "opacity-60"}`}>
-                {format(parseISO(day.date), "dd/MM")}
-              </span>
-            </button>
-          ))}
+        <div className="flex items-center gap-1 px-2 py-2 border-b border-border">
+          <button
+            onClick={() => {
+              const idx = days.findIndex((d) => d.dayNumber === activeDay);
+              if (idx > 0) { setActiveDay(days[idx - 1].dayNumber); setSelectedItemId(null); }
+            }}
+            disabled={days.findIndex((d) => d.dayNumber === activeDay) === 0}
+            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 shrink-0"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <div className="flex gap-1.5 overflow-x-auto scrollbar-hide flex-1">
+            {days.map((day) => (
+              <button
+                key={day.dayNumber}
+                onClick={() => { setActiveDay(day.dayNumber); setSelectedItemId(null); }}
+                data-testid={`tab-day-${day.dayNumber}`}
+                className={`flex flex-col items-center px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 ${
+                  activeDay === day.dayNumber
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <span className="font-semibold">Day {day.dayNumber}</span>
+                <span className={`text-[10px] mt-0.5 ${activeDay === day.dayNumber ? "opacity-80" : "opacity-60"}`}>
+                  {format(parseISO(day.date), "dd/MM")}
+                </span>
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => {
+              const idx = days.findIndex((d) => d.dayNumber === activeDay);
+              if (idx < days.length - 1) { setActiveDay(days[idx + 1].dayNumber); setSelectedItemId(null); }
+            }}
+            disabled={days.findIndex((d) => d.dayNumber === activeDay) === days.length - 1}
+            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 shrink-0"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Day summary */}
