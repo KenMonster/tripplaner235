@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
 import { Search, MapPin, Clock, DollarSign, Star, Trash2, Edit2, Plus, X, ChevronRight, Crosshair } from "lucide-react";
 import mapboxgl from "mapbox-gl";
@@ -11,6 +11,21 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import SavePlaceModal from "@/components/SavePlaceModal";
 import EditPlaceModal from "@/components/EditPlaceModal";
+
+function extractCountry(address: string): string {
+  const parts = address.split(",");
+  return parts[parts.length - 1].trim();
+}
+
+function getMostCommonCountry(places: SavedPlace[]): string {
+  if (places.length === 0) return "";
+  const counts: Record<string, number> = {};
+  for (const p of places) {
+    const c = extractCountry(p.address ?? "");
+    if (c) counts[c] = (counts[c] ?? 0) + 1;
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+}
 
 interface GeocodingFeature {
   id: string;
@@ -32,6 +47,9 @@ export default function HomePage() {
   const [flyToPlace, setFlyToPlace] = useState<SavedPlace | null>(null);
   const [clickPinCoords, setClickPinCoords] = useState<{ lng: number; lat: number } | null>(null);
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
+  const [autoFlyCountry, setAutoFlyCountry] = useState<string>("");
+  const hasAutoFlownRef = useRef(false);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { toast } = useToast();
@@ -40,6 +58,24 @@ export default function HomePage() {
 
   const { data: savedPlaces = [], isLoading: loadingSaved } = useListSavedPlaces();
   const deleteMutation = useDeleteSavedPlace();
+
+  // Auto-fly to saved places country when map + data are both ready
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || loadingSaved || hasAutoFlownRef.current || savedPlaces.length === 0) return;
+    hasAutoFlownRef.current = true;
+
+    const country = getMostCommonCountry(savedPlaces);
+    setAutoFlyCountry(country);
+
+    if (savedPlaces.length === 1) {
+      map.flyTo({ center: [savedPlaces[0].longitude, savedPlaces[0].latitude], zoom: 11, duration: 1400 });
+    } else {
+      const bounds = new mapboxgl.LngLatBounds();
+      savedPlaces.forEach((p) => bounds.extend([p.longitude, p.latitude]));
+      map.fitBounds(bounds, { padding: 120, maxZoom: 11, duration: 1400 });
+    }
+  }, [savedPlaces, loadingSaved, mapReady]);
 
   const handleSearch = useCallback((q: string) => {
     setSearchQuery(q);
@@ -336,7 +372,7 @@ export default function HomePage() {
       {/* Map */}
       <div className="flex-1 relative">
         <MapView
-          onMapReady={(map) => { mapRef.current = map; }}
+          onMapReady={(map) => { mapRef.current = map; setMapReady(true); }}
           savedPlaces={savedPlaces}
           selectedPlace={flyToPlace}
           onPlaceMarkerClick={(place) => {
@@ -347,6 +383,15 @@ export default function HomePage() {
           onMapClick={handleMapClick}
           clickPinCoords={clickPinCoords}
         />
+        {/* Country auto-fly banner */}
+        {autoFlyCountry && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 pointer-events-none">
+            <div className="bg-card/90 border border-border text-foreground text-sm px-4 py-2 rounded-full flex items-center gap-2 backdrop-blur-sm shadow-md">
+              <MapPin className="w-3.5 h-3.5 text-primary" />
+              <span>Địa điểm đã lưu tại <span className="font-semibold text-primary">{autoFlyCountry}</span></span>
+            </div>
+          </div>
+        )}
         {/* Click-to-pin hint */}
         <div className="absolute bottom-4 left-1/2 -translate-x-1/2 pointer-events-none">
           <div className="bg-black/60 text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 backdrop-blur-sm shadow">
