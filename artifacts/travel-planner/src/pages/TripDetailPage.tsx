@@ -603,7 +603,7 @@ export default function TripDetailPage() {
                 <Plus className="w-3.5 h-3.5 rotate-45" />
               </button>
             </div>
-            <div className="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-border mt-1">
+            <form onSubmit={(e) => { e.preventDefault(); handleSaveEdit(); }} className="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-border mt-1">
               {/* Tags */}
               {allTags.length > 0 && (
                 <div>
@@ -649,13 +649,14 @@ export default function TripDetailPage() {
               {/* Buttons */}
               <div className="flex gap-2 pt-0.5">
                 <button
+                  type="button"
                   onClick={dismissEdit}
                   className="flex-1 text-sm border border-border rounded-lg py-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                 >
                   Quay lại
                 </button>
                 <button
-                  onClick={handleSaveEdit}
+                  type="submit"
                   disabled={updatePlaceMutation.isPending || setPlaceTagsMutation.isPending}
                   className="flex-1 bg-primary text-primary-foreground text-sm font-medium py-1.5 rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center justify-center gap-1"
                 >
@@ -664,7 +665,7 @@ export default function TripDetailPage() {
                   ) : "Lưu ngay"}
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         )}
 
@@ -707,7 +708,7 @@ export default function TripDetailPage() {
               </div>
             ) : (
               /* Inline save form */
-              <div className="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-border mt-1">
+              <form onSubmit={(e) => { e.preventDefault(); handleSaveFromMap(); }} className="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-border mt-1">
                 {/* Name */}
                 <div>
                   <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Tên</label>
@@ -766,13 +767,14 @@ export default function TripDetailPage() {
                 {/* Buttons */}
                 <div className="flex gap-2 pt-0.5">
                   <button
+                    type="button"
                     onClick={() => setShowSaveForm(false)}
                     className="flex-1 text-sm border border-border rounded-lg py-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                   >
                     Quay lại
                   </button>
                   <button
-                    onClick={handleSaveFromMap}
+                    type="submit"
                     disabled={createPlaceMutation.isPending || createItemMutation.isPending || setPlaceTagsMutation.isPending}
                     className="flex-1 bg-primary text-primary-foreground text-sm font-medium py-1.5 rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center justify-center gap-1"
                   >
@@ -781,7 +783,7 @@ export default function TripDetailPage() {
                     ) : "Lưu ngay"}
                   </button>
                 </div>
-              </div>
+              </form>
             )}
           </div>
         )}
