@@ -456,6 +456,10 @@ export default function TripDetailPage() {
   async function handleRemoveItem(itemId: number) {
     await deleteItemMutation.mutateAsync({ tripId, itemId });
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+    if (selectedItemId === itemId) {
+      dismissEdit();
+      setSelectedItemId(null);
+    }
   }
 
   async function handleDurationChange(itemId: number, newDuration: number) {
