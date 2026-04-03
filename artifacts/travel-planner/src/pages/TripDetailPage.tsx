@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2, Link2, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2, Link2, ChevronLeft, ChevronRight, Search, X, Loader2 } from "lucide-react";
 import { fmtCost } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
@@ -66,11 +66,16 @@ export default function TripDetailPage() {
   const [showImportInput, setShowImportInput] = useState(false);
   const [importUrl, setImportUrl] = useState("");
   const [isImporting, setIsImporting] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
+  const [searchResults, setSearchResults] = useState<GeocodingFeature[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [showSearchResults, setShowSearchResults] = useState(false);
   const { symbol } = useCurrency();
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const itemRefsMap = useRef<Map<number, HTMLDivElement>>(new Map());
   const hasAutoFlownRef = useRef(false);
   const dayScrollRef = useRef<HTMLDivElement>(null);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleItemClick = useCallback((item: ItineraryItem) => {
     if (!item.place?.longitude || !item.place?.latitude) return;
@@ -261,10 +266,8 @@ export default function TripDetailPage() {
         return;
       }
       const { lat, lng, name } = data as { lat: number; lng: number; name: string | null };
-      // Dismiss any existing state
       setEditingPlace(null);
       setShowSaveForm(false);
-      // Set coords and fake preview feature immediately (skip Mapbox geocoding)
       setClickPinCoords({ lng, lat });
       setPreviewFeature({
         id: `gmaps-${lng}-${lat}`,
@@ -273,11 +276,79 @@ export default function TripDetailPage() {
         center: [lng, lat] as [number, number],
       } as GeocodingFeature);
       setIsReverseGeocoding(false);
-      // Fly to location
       mapRef.current?.flyTo({ center: [lng, lat], zoom: 15, duration: 1000 });
-      // Reset import form
       setImportUrl("");
       setShowImportInput(false);
+    } catch {
+      toast({ title: "Lỗi kết nối, vui lòng thử lại", variant: "destructive" });
+    } finally {
+      setIsImporting(false);
+    }
+  }
+
+  function handleUnifiedSearchInput(value: string) {
+    setSearchInput(value);
+    setShowSearchResults(false);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (!value.trim()) { setSearchResults([]); setIsSearching(false); return; }
+    if (/^https?:\/\//i.test(value.trim())) { setIsSearching(false); return; }
+    setIsSearching(true);
+    searchTimerRef.current = setTimeout(async () => {
+      try {
+        const token = import.meta.env.VITE_MAPBOX_TOKEN;
+        const res = await fetch(
+          `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(value.trim())}.json?access_token=${token}&limit=5`
+        );
+        const data = await res.json();
+        setSearchResults(data.features ?? []);
+        setShowSearchResults(true);
+      } catch { setSearchResults([]); }
+      finally { setIsSearching(false); }
+    }, 400);
+  }
+
+  function handleSearchResultClick(feature: GeocodingFeature) {
+    setShowSearchResults(false);
+    setSearchInput("");
+    setSearchResults([]);
+    const [lng, lat] = feature.center;
+    setClickPinCoords({ lng, lat });
+    setPreviewFeature(feature);
+    setEditingPlace(null);
+    setEditFormTagIds([]);
+    setEditFormCost("");
+    setShowSaveForm(false);
+    mapRef.current?.flyTo({ center: [lng, lat], zoom: 15, duration: 900 });
+  }
+
+  async function handleImportFromSearchInput() {
+    const url = searchInput.trim();
+    if (!url) return;
+    setIsImporting(true);
+    try {
+      const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+      const res = await fetch(`${base}/api/resolve-maps-link`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+      if (!res.ok) { toast({ title: data.error ?? "Không thể xử lý link", variant: "destructive" }); return; }
+      const { lat, lng, name } = data as { lat: number; lng: number; name: string | null };
+      setEditingPlace(null);
+      setShowSaveForm(false);
+      setClickPinCoords({ lng, lat });
+      setPreviewFeature({
+        id: `gmaps-${lng}-${lat}`,
+        text: name ?? "Địa điểm Google Maps",
+        place_name: name ? `${name} (Google Maps)` : `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        center: [lng, lat] as [number, number],
+      } as GeocodingFeature);
+      setIsReverseGeocoding(false);
+      mapRef.current?.flyTo({ center: [lng, lat], zoom: 15, duration: 1000 });
+      setSearchInput("");
+      setShowSearchResults(false);
     } catch {
       toast({ title: "Lỗi kết nối, vui lòng thử lại", variant: "destructive" });
     } finally {
@@ -455,6 +526,65 @@ export default function TripDetailPage() {
               Tuyến đường tham khảo qua OpenRouteService
             </p>
           )}
+
+          {/* Unified search bar */}
+          <div className="relative mt-3">
+            <div className="flex items-center gap-2 border border-border rounded-lg px-3 py-2 bg-background focus-within:ring-1 focus-within:ring-primary focus-within:border-primary transition-all">
+              {isSearching ? (
+                <Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin shrink-0" />
+              ) : /^https?:\/\//i.test(searchInput.trim()) ? (
+                <Link2 className="w-3.5 h-3.5 text-[#4285f4] shrink-0" />
+              ) : (
+                <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              )}
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => handleUnifiedSearchInput(e.target.value)}
+                onFocus={() => { if (searchResults.length > 0) setShowSearchResults(true); }}
+                onBlur={() => setTimeout(() => setShowSearchResults(false), 150)}
+                placeholder="Tìm địa điểm hoặc dán link Google Maps..."
+                className="flex-1 text-xs bg-transparent outline-none text-foreground placeholder:text-muted-foreground/60"
+              />
+              {searchInput && (
+                <button onClick={() => { setSearchInput(""); setSearchResults([]); setShowSearchResults(false); }} className="text-muted-foreground hover:text-foreground transition-colors">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* URL import action */}
+            {/^https?:\/\//i.test(searchInput.trim()) && (
+              <div className="mt-1.5 flex gap-1.5">
+                <button
+                  onClick={handleImportFromSearchInput}
+                  disabled={isImporting}
+                  className="flex-1 bg-[#4285f4] text-white text-xs font-medium py-2 rounded-lg hover:bg-[#3367d6] transition-colors disabled:opacity-60 flex items-center justify-center gap-1.5"
+                >
+                  {isImporting ? <><Loader2 className="w-3 h-3 animate-spin" />Đang tải...</> : <><Link2 className="w-3 h-3" />Nhập từ Google Maps</>}
+                </button>
+              </div>
+            )}
+
+            {/* Search results dropdown */}
+            {showSearchResults && searchResults.length > 0 && (
+              <div className="absolute top-full left-0 right-0 mt-1 bg-card border border-border rounded-lg shadow-lg z-20 overflow-hidden">
+                {searchResults.map((feature) => (
+                  <button
+                    key={feature.id}
+                    onMouseDown={() => handleSearchResultClick(feature)}
+                    className="w-full text-left flex items-start gap-2.5 px-3 py-2.5 hover:bg-muted/70 transition-colors border-b border-border/50 last:border-0"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-primary mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-foreground truncate">{feature.text}</p>
+                      <p className="text-[10px] text-muted-foreground truncate mt-0.5">{feature.place_name}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Day blocks */}
@@ -640,52 +770,8 @@ export default function TripDetailPage() {
             data-testid="button-add-place"
           >
             <Plus className="w-4 h-4 mr-1.5" />
-            Add Place
+            Thêm từ danh sách đã lưu
           </Button>
-
-          {/* Import from Google Maps */}
-          {!showImportInput ? (
-            <button
-              onClick={() => setShowImportInput(true)}
-              className="w-full mt-1.5 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground py-1.5 transition-colors"
-            >
-              <Link2 className="w-3 h-3 text-[#4285f4]" />
-              Nhập từ link Google Maps
-            </button>
-          ) : (
-            <form onSubmit={handleImportGoogleMaps} className="mt-2 space-y-1.5">
-              <div className="flex items-center gap-1.5 mb-1">
-                <Link2 className="w-3 h-3 text-[#4285f4] shrink-0" />
-                <span className="text-[11px] font-medium text-foreground">Nhập từ Google Maps</span>
-              </div>
-              <input
-                type="url"
-                autoFocus
-                value={importUrl}
-                onChange={(e) => setImportUrl(e.target.value)}
-                placeholder="https://maps.app.goo.gl/..."
-                className="w-full text-xs border border-border rounded-lg px-2.5 py-2 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary placeholder:text-muted-foreground/50"
-              />
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => { setShowImportInput(false); setImportUrl(""); }}
-                  className="flex-1 text-xs border border-border rounded-lg py-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={isImporting || !importUrl.trim()}
-                  className="flex-1 bg-[#4285f4] text-white text-xs font-medium py-1.5 rounded-lg hover:bg-[#3367d6] transition-colors disabled:opacity-60 flex items-center justify-center gap-1"
-                >
-                  {isImporting ? (
-                    <><div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />Đang tải...</>
-                  ) : "Import"}
-                </button>
-              </div>
-            </form>
-          )}
         </div>
       </div>
 
