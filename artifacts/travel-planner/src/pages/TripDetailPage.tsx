@@ -519,14 +519,29 @@ export default function TripDetailPage() {
         <SavePlaceModal
           feature={saveModalFeature}
           onClose={() => setSaveModalFeature(null)}
-          onSaved={() => {
+          onSaved={async (place) => {
             setSaveModalFeature(null);
             dismissPin();
             queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
-            toast({
-              title: "Địa điểm đã được lưu!",
-              description: "Thêm vào lịch trình qua nút \"Add Place\".",
-            });
+            if (place?.id) {
+              try {
+                await createItemMutation.mutateAsync({
+                  tripId,
+                  dayNumber: activeDay,
+                  data: { savedPlaceId: place.id },
+                });
+                queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+                toast({
+                  title: "Đã lưu và thêm vào lịch trình!",
+                  description: `Địa điểm đã được thêm vào Day ${activeDay}.`,
+                });
+              } catch {
+                toast({
+                  title: "Địa điểm đã lưu",
+                  description: "Không thể thêm vào lịch trình tự động. Dùng \"Add Place\" để thêm thủ công.",
+                });
+              }
+            }
           }}
         />
       )}

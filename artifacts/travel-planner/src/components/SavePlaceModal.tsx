@@ -18,7 +18,7 @@ interface GeocodingFeature {
 interface Props {
   feature: GeocodingFeature;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (place?: { id: number }) => void;
 }
 
 const schema = z.object({
@@ -54,7 +54,7 @@ export default function SavePlaceModal({ feature, onClose, onSaved }: Props) {
   });
 
   async function onSubmit(data: FormData) {
-    await createMutation.mutateAsync({
+    const place = await createMutation.mutateAsync({
       data: {
         name: data.name,
         address: data.address,
@@ -68,7 +68,7 @@ export default function SavePlaceModal({ feature, onClose, onSaved }: Props) {
         openingHours: data.openingHours || null,
       },
     });
-    onSaved();
+    onSaved(place);
   }
 
   return (
