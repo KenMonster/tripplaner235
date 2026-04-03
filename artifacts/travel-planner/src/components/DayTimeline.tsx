@@ -47,7 +47,6 @@ function computeEffectiveStart(
 ): Map<number, number> {
   const map = new Map<number, number>();
   let cur = 8 * 60;
-  // Sort items by position (original order) to compute cumulative times
   for (const item of items) {
     const override = localOverrides.get(item.id);
     const start =
@@ -66,6 +65,74 @@ function computeEffectiveStart(
     }
   }
   return map;
+}
+
+/**
+ * Resolves a proposed start time so it never overlaps existing items.
+ * Finds the nearest free gap that fits `duration` minutes.
+ */
+function resolveNoOverlap(
+  proposedStart: number,
+  duration: number,
+  excludeId: number,
+  items: ItineraryItem[],
+  startMap: Map<number, number>,
+  getDur: (item: ItineraryItem) => number,
+): number {
+  const occupied = items
+    .filter((i) => i.id !== excludeId)
+    .map((i) => {
+      const s = startMap.get(i.id) ?? DAY_START_MIN;
+      return { start: s, end: s + getDur(i) };
+    })
+    .sort((a, b) => a.start - b.start);
+
+  // Build list of free gaps
+  const gaps: { start: number; end: number }[] = [];
+  let cur = DAY_START_MIN;
+  for (const occ of occupied) {
+    if (occ.start > cur) gaps.push({ start: cur, end: occ.start });
+    cur = Math.max(cur, occ.end);
+  }
+  if (cur < DAY_END_MIN) gaps.push({ start: cur, end: DAY_END_MIN });
+
+  if (gaps.length === 0) return DAY_START_MIN;
+
+  // Viable gaps that can hold the dragged block
+  const viable = gaps.filter((g) => g.end - g.start >= duration);
+  if (viable.length === 0) {
+    // Fall back to largest gap
+    const biggest = gaps.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a));
+    return clamp(proposedStart, biggest.start, biggest.end - Math.min(duration, biggest.end - biggest.start));
+  }
+
+  // Check if proposed position already fits in a viable gap
+  for (const gap of viable) {
+    if (proposedStart >= gap.start && proposedStart + duration <= gap.end) {
+      return proposedStart; // already valid
+    }
+    if (proposedStart >= gap.start && proposedStart < gap.end) {
+      // Starts in gap but overflows — clamp
+      return Math.min(proposedStart, gap.end - duration);
+    }
+  }
+
+  // Not in any viable gap — find the nearest viable gap boundary
+  let bestPos = viable[0].start;
+  let bestDist = Infinity;
+  for (const gap of viable) {
+    // Two candidate positions for this gap: fill from start, or snap to end - duration
+    const maxStart = gap.end - duration;
+    const candidates = [gap.start, maxStart];
+    for (const c of candidates) {
+      const d = Math.abs(c - proposedStart);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPos = c;
+      }
+    }
+  }
+  return bestPos;
 }
 
 interface Props {
@@ -120,56 +187,51 @@ export default function DayTimeline({ items, selectedItemId, symbol, onItemClick
   }
 
   // ── Pointer handlers (shared across resize+move) ─────────────────────
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent, item: ItineraryItem, kind: DragKind) => {
-      e.stopPropagation();
-      e.preventDefault();
-      const origStart = startMap.get(item.id) ?? 8 * 60;
-      dragRef.current = {
-        id: item.id,
-        kind,
-        startY: e.clientY,
-        origDuration: getDuration(item),
-        origStart,
-      };
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    },
-    [startMap, localOverrides],
-  );
+  function handlePointerDown(e: React.PointerEvent, item: ItineraryItem, kind: DragKind) {
+    e.stopPropagation();
+    e.preventDefault();
+    const origStart = startMap.get(item.id) ?? 8 * 60;
+    dragRef.current = {
+      id: item.id,
+      kind,
+      startY: e.clientY,
+      origDuration: getDuration(item),
+      origStart,
+    };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
 
-  const handlePointerMove = useCallback(
-    (e: React.PointerEvent, itemId: number) => {
-      const drag = dragRef.current;
-      if (!drag || drag.id !== itemId) return;
-      e.preventDefault();
-      const dy = e.clientY - drag.startY;
-      const deltaMins = dy / PX_PER_MIN;
+  function handlePointerMove(e: React.PointerEvent, itemId: number) {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== itemId) return;
+    e.preventDefault();
+    const dy = e.clientY - drag.startY;
+    const deltaMins = dy / PX_PER_MIN;
 
-      if (drag.kind === "resize") {
-        const newDur = Math.max(MIN_DURATION, snapTo(drag.origDuration + deltaMins, SNAP_MINS));
-        setLocalOverrides((prev) => {
-          const next = new Map(prev);
-          const cur = next.get(itemId) ?? {};
-          next.set(itemId, { ...cur, duration: newDur });
-          return next;
-        });
-      } else {
-        // move
-        const newStart = clamp(
-          snapTo(drag.origStart + deltaMins, SNAP_MINS),
-          DAY_START_MIN,
-          DAY_END_MIN - MIN_DURATION,
-        );
-        setLocalOverrides((prev) => {
-          const next = new Map(prev);
-          const cur = next.get(itemId) ?? {};
-          next.set(itemId, { ...cur, startMinutes: newStart });
-          return next;
-        });
-      }
-    },
-    [],
-  );
+    if (drag.kind === "resize") {
+      const newDur = Math.max(MIN_DURATION, snapTo(drag.origDuration + deltaMins, SNAP_MINS));
+      setLocalOverrides((prev) => {
+        const next = new Map(prev);
+        const cur = next.get(itemId) ?? {};
+        next.set(itemId, { ...cur, duration: newDur });
+        return next;
+      });
+    } else {
+      // move — compute raw proposed position then resolve no-overlap
+      const rawStart = clamp(
+        snapTo(drag.origStart + deltaMins, SNAP_MINS),
+        DAY_START_MIN,
+        DAY_END_MIN - drag.origDuration,
+      );
+      const resolved = resolveNoOverlap(rawStart, drag.origDuration, itemId, items, startMap, getDuration);
+      setLocalOverrides((prev) => {
+        const next = new Map(prev);
+        const cur = next.get(itemId) ?? {};
+        next.set(itemId, { ...cur, startMinutes: resolved });
+        return next;
+      });
+    }
+  }
 
   const handlePointerUp = useCallback(
     async (e: React.PointerEvent, item: ItineraryItem) => {

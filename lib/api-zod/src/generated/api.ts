@@ -350,6 +350,7 @@ export const CreateItineraryItemBody = zod.object({
   note: zod.string().nullish(),
   estimatedDuration: zod.number().nullish(),
   estimatedCost: zod.number().nullish(),
+  startMinutes: zod.number().nullish(),
 });
 
 /**

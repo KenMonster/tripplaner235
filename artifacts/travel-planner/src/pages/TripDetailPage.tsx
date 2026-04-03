@@ -165,6 +165,8 @@ export default function TripDetailPage() {
   const { data: allTags = [] } = useListTags();
   const setPlaceTagsMutation = useSetPlaceTags();
   const updatePlaceMutation = useUpdateSavedPlace();
+  // Ref so callbacks always see the latest items without ordering constraints
+  const allCurrentItemsRef = useRef<ItineraryItem[]>([]);
 
   const handleMapDoubleClick = useCallback(async ({ lng, lat }: { lng: number; lat: number }) => {
     if (isQuickAdding) return;
@@ -184,7 +186,8 @@ export default function TripDetailPage() {
         data: { name, address, latitude: lat, longitude: lng, estimatedCost: null, note: null, estimatedDuration: null, priority: null, openingHours: null },
       });
       if (place?.id) {
-        await createItemMutation.mutateAsync({ tripId, dayNumber: activeDay, data: { savedPlaceId: place.id } });
+        const nextStart = computeNextStart(allCurrentItemsRef.current);
+        await createItemMutation.mutateAsync({ tripId, dayNumber: activeDay, data: { savedPlaceId: place.id, startMinutes: nextStart, estimatedDuration: 60 } });
         queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
         queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
         toast({ title: `Đã thêm "${name}" vào Day ${activeDay}` });
@@ -227,10 +230,11 @@ export default function TripDetailPage() {
         if (formTagIds.length > 0) {
           await setPlaceTagsMutation.mutateAsync({ placeId: place.id, tagIds: formTagIds });
         }
+        const nextStart = computeNextStart(allCurrentItemsRef.current);
         await createItemMutation.mutateAsync({
           tripId,
           dayNumber: activeDay,
-          data: { savedPlaceId: place.id },
+          data: { savedPlaceId: place.id, startMinutes: nextStart, estimatedDuration: 60 },
         });
         queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
         queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
@@ -404,6 +408,7 @@ export default function TripDetailPage() {
 
   const currentDay = trip?.days?.find((d) => d.dayNumber === activeDay);
   const allCurrentItems: ItineraryItem[] = currentDay?.items ?? [];
+  allCurrentItemsRef.current = allCurrentItems;
   const currentItems: ItineraryItem[] = filterTagIds.size === 0
     ? allCurrentItems
     : allCurrentItems.filter((item) => {
@@ -422,11 +427,22 @@ export default function TripDetailPage() {
     });
   }
 
+  function computeNextStart(items: typeof allCurrentItems): number {
+    let cur = 8 * 60;
+    for (const item of items) {
+      const start = item.startMinutes ?? cur;
+      const dur = item.estimatedDuration ?? item.place?.estimatedDuration ?? 60;
+      cur = start + dur;
+    }
+    return cur;
+  }
+
   async function handleAddPlace(place: SavedPlace) {
+    const nextStart = computeNextStart(allCurrentItems);
     await createItemMutation.mutateAsync({
       tripId,
       dayNumber: activeDay,
-      data: { savedPlaceId: place.id },
+      data: { savedPlaceId: place.id, startMinutes: nextStart, estimatedDuration: 60 },
     });
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
     setShowAddPlace(false);

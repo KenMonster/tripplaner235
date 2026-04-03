@@ -85,6 +85,7 @@ router.post("/trips/:tripId/days/:dayNumber/items", async (req, res): Promise<vo
     note: parsed.data.note ?? null,
     estimatedDuration: parsed.data.estimatedDuration ?? null,
     estimatedCost: parsed.data.estimatedCost ?? null,
+    startMinutes: parsed.data.startMinutes ?? null,
   }).returning();
 
   const [itemWithPlace] = await db
