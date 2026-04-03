@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, savedPlacesTable } from "@workspace/db";
+import { db, savedPlacesTable, placeTagsTable } from "@workspace/db";
 import {
   CreateSavedPlaceBody,
   UpdateSavedPlaceBody,
@@ -11,12 +11,16 @@ import {
   DeleteSavedPlaceParams,
   ListSavedPlacesResponse,
 } from "@workspace/api-zod";
+import { getTagsForPlaces } from "../lib/getTagsForPlaces";
 
 const router: IRouter = Router();
 
 router.get("/saved-places", async (_req, res): Promise<void> => {
   const places = await db.select().from(savedPlacesTable).orderBy(savedPlacesTable.createdAt);
-  res.json(ListSavedPlacesResponse.parse(places));
+  const placeIds = places.map((p) => p.id);
+  const tagsMap = await getTagsForPlaces(placeIds);
+  const result = places.map((p) => ({ ...p, tags: tagsMap.get(p.id) ?? [] }));
+  res.json(ListSavedPlacesResponse.parse(result));
 });
 
 router.post("/saved-places", async (req, res): Promise<void> => {
@@ -26,7 +30,7 @@ router.post("/saved-places", async (req, res): Promise<void> => {
     return;
   }
   const [place] = await db.insert(savedPlacesTable).values(parsed.data).returning();
-  res.status(201).json(GetSavedPlaceResponse.parse(place));
+  res.status(201).json(GetSavedPlaceResponse.parse({ ...place, tags: [] }));
 });
 
 router.get("/saved-places/:id", async (req, res): Promise<void> => {
@@ -40,7 +44,8 @@ router.get("/saved-places/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Saved place not found" });
     return;
   }
-  res.json(GetSavedPlaceResponse.parse(place));
+  const tagsMap = await getTagsForPlaces([place.id]);
+  res.json(GetSavedPlaceResponse.parse({ ...place, tags: tagsMap.get(place.id) ?? [] }));
 });
 
 router.put("/saved-places/:id", async (req, res): Promise<void> => {
@@ -63,7 +68,8 @@ router.put("/saved-places/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Saved place not found" });
     return;
   }
-  res.json(UpdateSavedPlaceResponse.parse(place));
+  const tagsMap = await getTagsForPlaces([place.id]);
+  res.json(UpdateSavedPlaceResponse.parse({ ...place, tags: tagsMap.get(place.id) ?? [] }));
 });
 
 router.delete("/saved-places/:id", async (req, res): Promise<void> => {

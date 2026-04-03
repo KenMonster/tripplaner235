@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight, TrainFront, MousePointerClick, ChevronDown } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight, TrainFront, MousePointerClick, Tag as TagIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
 import {
@@ -13,14 +13,16 @@ import {
   useCreateSavedPlace,
   getGetTripQueryKey,
   getListSavedPlacesQueryKey,
+  useListTags,
+  useSetPlaceTags,
+  getListTagsQueryKey,
 } from "@workspace/api-client-react";
-import type { ItineraryItem, SavedPlace } from "@workspace/api-client-react";
+import type { ItineraryItem, SavedPlace, Tag } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { format, parseISO } from "date-fns";
 import { useCurrency } from "@/context/CurrencyContext";
 
-const PLACE_CATEGORIES = ["restaurant", "hotel", "attraction", "shopping", "nature", "transport", "other"];
 
 interface GeocodingFeature {
   id: string;
@@ -49,7 +51,8 @@ export default function TripDetailPage() {
   const [showSaveForm, setShowSaveForm] = useState(false);
   const [formName, setFormName] = useState("");
   const [formCost, setFormCost] = useState("");
-  const [formCategory, setFormCategory] = useState("");
+  const [formTagIds, setFormTagIds] = useState<number[]>([]);
+  const [filterTagIds, setFilterTagIds] = useState<Set<number>>(new Set());
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const { symbol } = useCurrency();
@@ -104,7 +107,7 @@ export default function TripDetailPage() {
     setShowSaveForm(false);
     setFormName("");
     setFormCost("");
-    setFormCategory("");
+    setFormTagIds([]);
   }, []);
 
   const { data: trip, isLoading } = useGetTrip(tripId, {
@@ -115,6 +118,8 @@ export default function TripDetailPage() {
   const deleteItemMutation = useDeleteItineraryItem();
   const reorderMutation = useReorderItineraryItems();
   const createPlaceMutation = useCreateSavedPlace();
+  const { data: allTags = [] } = useListTags();
+  const setPlaceTagsMutation = useSetPlaceTags();
 
   const handleSaveFromMap = useCallback(async () => {
     if (!previewFeature) return;
@@ -125,7 +130,6 @@ export default function TripDetailPage() {
           address: previewFeature.place_name,
           latitude: previewFeature.center[1],
           longitude: previewFeature.center[0],
-          category: formCategory || null,
           estimatedCost: formCost !== "" ? Number(formCost) : null,
           note: null,
           estimatedDuration: null,
@@ -133,21 +137,24 @@ export default function TripDetailPage() {
           openingHours: null,
         },
       });
-      queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
       if (place?.id) {
+        if (formTagIds.length > 0) {
+          await setPlaceTagsMutation.mutateAsync({ placeId: place.id, tagIds: formTagIds });
+        }
         await createItemMutation.mutateAsync({
           tripId,
           dayNumber: activeDay,
           data: { savedPlaceId: place.id },
         });
         queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+        queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
       }
       dismissPin();
       toast({ title: "Đã lưu và thêm vào lịch trình!", description: `Thêm vào Day ${activeDay} thành công.` });
     } catch {
       toast({ title: "Lỗi khi lưu địa điểm", variant: "destructive" });
     }
-  }, [previewFeature, formName, formCost, formCategory, createPlaceMutation, createItemMutation, tripId, activeDay, queryClient, dismissPin, toast]);
+  }, [previewFeature, formName, formCost, formTagIds, createPlaceMutation, setPlaceTagsMutation, createItemMutation, tripId, activeDay, queryClient, dismissPin, toast]);
 
   useEffect(() => {
     if (!mapReady || !trip || hasAutoFlownRef.current) return;
@@ -171,10 +178,24 @@ export default function TripDetailPage() {
   }, [mapReady, trip]);
 
   const currentDay = trip?.days?.find((d) => d.dayNumber === activeDay);
-  const currentItems: ItineraryItem[] = currentDay?.items ?? [];
+  const allCurrentItems: ItineraryItem[] = currentDay?.items ?? [];
+  const currentItems: ItineraryItem[] = filterTagIds.size === 0
+    ? allCurrentItems
+    : allCurrentItems.filter((item) => {
+        const placeTags = item.place?.tags ?? [];
+        return placeTags.some((t) => filterTagIds.has(t.id));
+      });
 
-  const totalDuration = currentItems.reduce((sum, item) => sum + (item.estimatedDuration ?? item.place?.estimatedDuration ?? 0), 0);
-  const totalCost = currentItems.reduce((sum, item) => sum + (item.estimatedCost ?? item.place?.estimatedCost ?? 0), 0);
+  const totalDuration = allCurrentItems.reduce((sum, item) => sum + (item.estimatedDuration ?? item.place?.estimatedDuration ?? 0), 0);
+  const totalCost = allCurrentItems.reduce((sum, item) => sum + (item.estimatedCost ?? item.place?.estimatedCost ?? 0), 0);
+
+  function toggleFilterTag(tagId: number) {
+    setFilterTagIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(tagId)) next.delete(tagId); else next.add(tagId);
+      return next;
+    });
+  }
 
   async function handleAddPlace(place: SavedPlace) {
     await createItemMutation.mutateAsync({
@@ -368,6 +389,37 @@ export default function TripDetailPage() {
           </div>
         )}
 
+        {/* Tag filter bar — only shown if tags exist */}
+        {allTags.length > 0 && (
+          <div className="px-3 py-2 border-b border-border bg-background/50 flex flex-wrap gap-1.5 items-center">
+            <TagIcon className="w-3 h-3 text-muted-foreground shrink-0" />
+            {allTags.map((tag) => {
+              const active = filterTagIds.has(tag.id);
+              return (
+                <button
+                  key={tag.id}
+                  onClick={() => toggleFilterTag(tag.id)}
+                  style={active
+                    ? { background: tag.color, color: "#fff", borderColor: tag.color }
+                    : { background: tag.color + "20", color: tag.color, borderColor: tag.color + "50" }
+                  }
+                  className="text-[10px] font-medium px-2 py-0.5 rounded-full border transition-all"
+                >
+                  {tag.name}
+                </button>
+              );
+            })}
+            {filterTagIds.size > 0 && (
+              <button
+                onClick={() => setFilterTagIds(new Set())}
+                className="text-[10px] text-muted-foreground hover:text-foreground ml-auto"
+              >
+                Bỏ lọc
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Itinerary list */}
         <div className="flex-1 overflow-y-auto p-3 space-y-2">
           {currentItems.length === 0 ? (
@@ -410,6 +462,20 @@ export default function TripDetailPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-foreground truncate">{item.place?.name ?? item.customName ?? "Place"}</p>
                     <p className="text-xs text-muted-foreground truncate mt-0.5">{item.place?.address}</p>
+                    {/* Tags */}
+                    {(item.place?.tags?.length ?? 0) > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {item.place!.tags!.map((tag) => (
+                          <span
+                            key={tag.id}
+                            style={{ background: tag.color + "22", color: tag.color, borderColor: tag.color + "55" }}
+                            className="text-[10px] font-medium px-1.5 py-px rounded-full border leading-tight"
+                          >
+                            {tag.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex gap-3 mt-1">
                       {(item.estimatedDuration ?? item.place?.estimatedDuration) && (
                         <span className="text-xs text-muted-foreground flex items-center gap-0.5">
@@ -534,23 +600,36 @@ export default function TripDetailPage() {
                     className="mt-1 w-full text-sm border border-border rounded-md px-2.5 py-1.5 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                   />
                 </div>
-                {/* Category */}
-                <div>
-                  <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Loại</label>
-                  <div className="relative mt-1">
-                    <select
-                      value={formCategory}
-                      onChange={(e) => setFormCategory(e.target.value)}
-                      className="w-full text-sm border border-border rounded-md px-2.5 py-1.5 bg-background text-foreground appearance-none focus:outline-none focus:ring-1 focus:ring-primary pr-7"
-                    >
-                      <option value="">-- Chọn loại --</option>
-                      {PLACE_CATEGORIES.map((c) => (
-                        <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>
-                      ))}
-                    </select>
-                    <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+                {/* Tags */}
+                {allTags.length > 0 && (
+                  <div>
+                    <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Tag</label>
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {allTags.map((tag) => {
+                        const selected = formTagIds.includes(tag.id);
+                        return (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            onClick={() => setFormTagIds((prev) =>
+                              selected ? prev.filter((id) => id !== tag.id) : [...prev, tag.id]
+                            )}
+                            style={selected
+                              ? { background: tag.color, color: "#fff", borderColor: tag.color }
+                              : { background: tag.color + "20", color: tag.color, borderColor: tag.color + "50" }
+                            }
+                            className="text-[11px] font-medium px-2 py-0.5 rounded-full border transition-all"
+                          >
+                            {tag.name}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
+                {allTags.length === 0 && (
+                  <p className="text-[11px] text-muted-foreground italic">Chưa có tag nào. Tạo tag trong Cài đặt.</p>
+                )}
                 {/* Estimated cost */}
                 <div>
                   <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Chi phí dự kiến ({symbol})</label>
@@ -576,7 +655,7 @@ export default function TripDetailPage() {
                   </button>
                   <button
                     onClick={handleSaveFromMap}
-                    disabled={createPlaceMutation.isPending || createItemMutation.isPending}
+                    disabled={createPlaceMutation.isPending || createItemMutation.isPending || setPlaceTagsMutation.isPending}
                     className="flex-1 bg-primary text-primary-foreground text-sm font-medium py-1.5 rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center justify-center gap-1"
                   >
                     {(createPlaceMutation.isPending || createItemMutation.isPending) ? (

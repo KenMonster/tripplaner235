@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
 import { db, tripsTable, itineraryItemsTable, savedPlacesTable } from "@workspace/db";
+import { getTagsForPlaces } from "../lib/getTagsForPlaces";
 import {
   CreateTripBody,
   UpdateTripBody,
@@ -56,7 +57,7 @@ router.get("/trips/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const items = await db
+  const rawItems = await db
     .select({
       id: itineraryItemsTable.id,
       tripId: itineraryItemsTable.tripId,
@@ -73,6 +74,13 @@ router.get("/trips/:id", async (req, res): Promise<void> => {
     .leftJoin(savedPlacesTable, eq(itineraryItemsTable.savedPlaceId, savedPlacesTable.id))
     .where(eq(itineraryItemsTable.tripId, params.data.id))
     .orderBy(itineraryItemsTable.dayNumber, itineraryItemsTable.position);
+
+  const placeIds = rawItems.map((i) => i.place?.id).filter((id): id is number => id != null);
+  const tagsMap = await getTagsForPlaces(placeIds);
+  const items = rawItems.map((item) => ({
+    ...item,
+    place: item.place ? { ...item.place, tags: tagsMap.get(item.place.id) ?? [] } : null,
+  }));
 
   const start = parseISO(trip.startDate);
   const days = Array.from({ length: trip.totalDays }, (_, i) => ({

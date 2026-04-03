@@ -9,6 +9,27 @@ export interface HealthStatus {
   status: string;
 }
 
+export interface Tag {
+  id: number;
+  name: string;
+  color: string;
+  createdAt: string;
+}
+
+export interface CreateTagBody {
+  name: string;
+  color: string;
+}
+
+export interface UpdateTagBody {
+  name?: string;
+  color?: string;
+}
+
+export interface SetPlaceTagsBody {
+  tagIds: number[];
+}
+
 export interface SavedPlace {
   id: number;
   name: string;
@@ -25,6 +46,7 @@ export interface SavedPlace {
   priority?: number | null;
   openingHours?: string | null;
   createdAt: string;
+  tags: Tag[];
 }
 
 export interface CreateSavedPlaceBody {

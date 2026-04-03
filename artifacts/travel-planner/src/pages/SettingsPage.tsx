@@ -1,8 +1,21 @@
+import { useState } from "react";
 import { useUser, useClerk } from "@clerk/react";
 import { useLocation } from "wouter";
-import { Settings, LogOut, User, DollarSign, ChevronLeft, Check } from "lucide-react";
+import { Settings, LogOut, User, DollarSign, ChevronLeft, Check, Tag, Plus, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCurrency, CURRENCIES, type Currency } from "@/context/CurrencyContext";
+import {
+  useListTags,
+  useCreateTag,
+  useUpdateTag,
+  useDeleteTag,
+} from "@workspace/api-client-react";
+
+const TAG_COLORS = [
+  "#ef4444", "#f97316", "#f59e0b", "#eab308",
+  "#22c55e", "#14b8a6", "#3b82f6", "#6366f1",
+  "#a855f7", "#ec4899", "#64748b", "#0ea5e9",
+];
 
 export default function SettingsPage() {
   const { user, isLoaded } = useUser();
@@ -10,9 +23,44 @@ export default function SettingsPage() {
   const [, setLocation] = useLocation();
   const { currency, setCurrency } = useCurrency();
 
+  const { data: tags = [] } = useListTags();
+  const createTagMutation = useCreateTag();
+  const updateTagMutation = useUpdateTag();
+  const deleteTagMutation = useDeleteTag();
+
+  const [newTagName, setNewTagName] = useState("");
+  const [newTagColor, setNewTagColor] = useState(TAG_COLORS[6]);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editColor, setEditColor] = useState("");
+
   async function handleLogout() {
     await signOut();
     setLocation("/");
+  }
+
+  async function handleCreateTag() {
+    if (!newTagName.trim()) return;
+    await createTagMutation.mutateAsync({ name: newTagName.trim(), color: newTagColor });
+    setNewTagName("");
+    setNewTagColor(TAG_COLORS[6]);
+  }
+
+  function startEdit(tag: { id: number; name: string; color: string }) {
+    setEditingId(tag.id);
+    setEditName(tag.name);
+    setEditColor(tag.color);
+  }
+
+  async function handleUpdateTag() {
+    if (!editingId || !editName.trim()) return;
+    await updateTagMutation.mutateAsync({ id: editingId, body: { name: editName.trim(), color: editColor } });
+    setEditingId(null);
+  }
+
+  async function handleDeleteTag(id: number) {
+    await deleteTagMutation.mutateAsync(id);
+    if (editingId === id) setEditingId(null);
   }
 
   return (
@@ -75,6 +123,135 @@ export default function SettingsPage() {
                 </div>
               </div>
             )}
+          </div>
+        </section>
+
+        {/* Tags management */}
+        <section className="mb-6">
+          <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 px-1 flex items-center gap-1.5">
+            <Tag className="w-3.5 h-3.5" />
+            Quản lý tag
+          </h2>
+          <div className="bg-card border border-border rounded-xl overflow-hidden">
+            {/* Existing tags */}
+            {tags.length > 0 && (
+              <div className="divide-y divide-border">
+                {tags.map((tag) => (
+                  <div key={tag.id} className="px-4 py-3">
+                    {editingId === tag.id ? (
+                      /* Edit mode */
+                      <div className="space-y-2.5">
+                        <input
+                          type="text"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          onKeyDown={(e) => e.key === "Enter" && handleUpdateTag()}
+                          className="w-full text-sm border border-border rounded-md px-3 py-1.5 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                          autoFocus
+                        />
+                        <div className="flex flex-wrap gap-1.5">
+                          {TAG_COLORS.map((color) => (
+                            <button
+                              key={color}
+                              onClick={() => setEditColor(color)}
+                              style={{ background: color }}
+                              className="w-6 h-6 rounded-full transition-transform hover:scale-110 flex items-center justify-center"
+                            >
+                              {editColor === color && (
+                                <Check className="w-3.5 h-3.5 text-white drop-shadow" />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex gap-2">
+                          <Button size="sm" onClick={handleUpdateTag} disabled={updateTagMutation.isPending} className="text-xs h-7 px-3">
+                            Lưu
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setEditingId(null)} className="text-xs h-7 px-3">
+                            Huỷ
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      /* Display mode */
+                      <div className="flex items-center gap-3">
+                        <span
+                          style={{ background: tag.color + "22", color: tag.color, borderColor: tag.color + "55" }}
+                          className="text-xs font-medium px-2.5 py-1 rounded-full border flex-1 max-w-fit"
+                        >
+                          {tag.name}
+                        </span>
+                        <div className="w-3.5 h-3.5 rounded-full shrink-0" style={{ background: tag.color }} />
+                        <div className="ml-auto flex items-center gap-1">
+                          <button
+                            onClick={() => startEdit(tag)}
+                            className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteTag(tag.id)}
+                            disabled={deleteTagMutation.isPending}
+                            className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Create new tag */}
+            <div className="px-4 py-3 border-t border-border bg-muted/30">
+              <p className="text-xs font-medium text-muted-foreground mb-2">Tạo tag mới</p>
+              <div className="flex gap-2 mb-2">
+                <input
+                  type="text"
+                  placeholder="Tên tag..."
+                  value={newTagName}
+                  onChange={(e) => setNewTagName(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleCreateTag()}
+                  className="flex-1 text-sm border border-border rounded-md px-3 py-1.5 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+                <button
+                  onClick={handleCreateTag}
+                  disabled={!newTagName.trim() || createTagMutation.isPending}
+                  className="px-3 py-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Thêm
+                </button>
+              </div>
+              {/* Color picker */}
+              <div className="flex flex-wrap gap-1.5 items-center">
+                {TAG_COLORS.map((color) => (
+                  <button
+                    key={color}
+                    onClick={() => setNewTagColor(color)}
+                    style={{ background: color }}
+                    className="w-6 h-6 rounded-full transition-transform hover:scale-110 flex items-center justify-center"
+                  >
+                    {newTagColor === color && (
+                      <Check className="w-3.5 h-3.5 text-white drop-shadow" />
+                    )}
+                  </button>
+                ))}
+              </div>
+              {/* Preview */}
+              {newTagName.trim() && (
+                <div className="mt-2">
+                  <span
+                    style={{ background: newTagColor + "22", color: newTagColor, borderColor: newTagColor + "55" }}
+                    className="text-xs font-medium px-2.5 py-1 rounded-full border inline-flex items-center gap-1"
+                  >
+                    {newTagName.trim()}
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
         </section>
 

@@ -15,6 +15,57 @@ export const HealthCheckResponse = zod.object({
 });
 
 /**
+ * @summary Tag object
+ */
+export const TagItem = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  color: zod.string(),
+  createdAt: zod.coerce.date(),
+});
+
+/**
+ * @summary List all tags
+ */
+export const ListTagsResponse = zod.array(TagItem);
+
+/**
+ * @summary Create a tag
+ */
+export const CreateTagBody = zod.object({
+  name: zod.string().min(1),
+  color: zod.string().min(1),
+});
+
+export const CreateTagResponse = TagItem;
+
+/**
+ * @summary Update a tag
+ */
+export const UpdateTagParams = zod.object({ id: zod.coerce.number() });
+
+export const UpdateTagBody = zod.object({
+  name: zod.string().min(1).optional(),
+  color: zod.string().min(1).optional(),
+});
+
+export const UpdateTagResponse = TagItem;
+
+/**
+ * @summary Delete a tag
+ */
+export const DeleteTagParams = zod.object({ id: zod.coerce.number() });
+
+/**
+ * @summary Set tags for a saved place
+ */
+export const SetPlaceTagsParams = zod.object({ id: zod.coerce.number() });
+
+export const SetPlaceTagsBody = zod.object({
+  tagIds: zod.array(zod.number()),
+});
+
+/**
  * @summary List all saved places
  */
 export const ListSavedPlacesResponseItem = zod.object({
@@ -33,6 +84,7 @@ export const ListSavedPlacesResponseItem = zod.object({
   priority: zod.number().nullish().describe("Priority 1-5"),
   openingHours: zod.string().nullish(),
   createdAt: zod.coerce.date(),
+  tags: zod.array(TagItem).default([]),
 });
 export const ListSavedPlacesResponse = zod.array(ListSavedPlacesResponseItem);
 
@@ -75,6 +127,7 @@ export const GetSavedPlaceResponse = zod.object({
   priority: zod.number().nullish().describe("Priority 1-5"),
   openingHours: zod.string().nullish(),
   createdAt: zod.coerce.date(),
+  tags: zod.array(TagItem).default([]),
 });
 
 /**
@@ -196,6 +249,7 @@ export const GetTripResponse = zod.object({
               priority: zod.number().nullish().describe("Priority 1-5"),
               openingHours: zod.string().nullish(),
               createdAt: zod.coerce.date(),
+              tags: zod.array(TagItem).default([]),
             })
             .nullish(),
         }),
@@ -270,6 +324,7 @@ export const ListItineraryItemsResponseItem = zod.object({
       priority: zod.number().nullish().describe("Priority 1-5"),
       openingHours: zod.string().nullish(),
       createdAt: zod.coerce.date(),
+      tags: zod.array(TagItem).default([]),
     })
     .nullish(),
 });
@@ -333,6 +388,7 @@ export const ReorderItineraryItemsResponseItem = zod.object({
       priority: zod.number().nullish().describe("Priority 1-5"),
       openingHours: zod.string().nullish(),
       createdAt: zod.coerce.date(),
+      tags: zod.array(TagItem).default([]),
     })
     .nullish(),
 });
@@ -382,6 +438,7 @@ export const UpdateItineraryItemResponse = zod.object({
       priority: zod.number().nullish().describe("Priority 1-5"),
       openingHours: zod.string().nullish(),
       createdAt: zod.coerce.date(),
+      tags: zod.array(TagItem).default([]),
     })
     .nullish(),
 });
