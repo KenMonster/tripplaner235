@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
-import { Search, MapPin, Clock, DollarSign, Star, Trash2, Edit2, Plus, X, ChevronRight, Crosshair } from "lucide-react";
+import { Search, MapPin, Clock, Star, Trash2, Edit2, Plus, X, ChevronRight, Crosshair } from "lucide-react";
+import { fmtCost } from "@/lib/utils";
 import mapboxgl from "mapbox-gl";
 import MapView from "@/components/MapView";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import SavePlaceModal from "@/components/SavePlaceModal";
 import EditPlaceModal from "@/components/EditPlaceModal";
+import { useCurrency } from "@/context/CurrencyContext";
 
 function extractCountry(address: string): string {
   const parts = address.split(",");
@@ -54,6 +56,7 @@ export default function HomePage() {
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { symbol } = useCurrency();
   const [, setLocation] = useLocation();
 
   const { data: savedPlaces = [], isLoading: loadingSaved } = useListSavedPlaces();
@@ -316,8 +319,8 @@ export default function HomePage() {
                             </span>
                           )}
                           {place.estimatedCost && (
-                            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                              <DollarSign className="w-3 h-3" />${place.estimatedCost}
+                            <span className="text-xs text-muted-foreground">
+                              {fmtCost(place.estimatedCost, symbol)}
                             </span>
                           )}
                           {place.priority && (

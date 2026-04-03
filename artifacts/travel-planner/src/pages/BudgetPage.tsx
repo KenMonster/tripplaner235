@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useParams, useLocation } from "wouter";
 import { ArrowLeft, Plus, Trash2, DollarSign, X } from "lucide-react";
+import { fmtCost } from "@/lib/utils";
+import { useCurrency } from "@/context/CurrencyContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -57,6 +59,7 @@ export default function BudgetPage() {
   const tripId = Number(id);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { symbol } = useCurrency();
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
 
@@ -140,15 +143,15 @@ export default function BudgetPage() {
       <div className="grid grid-cols-3 gap-4 mb-8">
         <div className="bg-primary text-primary-foreground rounded-xl p-4">
           <p className="text-primary-foreground/70 text-xs font-medium mb-1">Total Budget</p>
-          <p className="text-2xl font-bold">${totalBudget.toFixed(0)}</p>
+          <p className="text-2xl font-bold">{fmtCost(totalBudget, symbol)}</p>
         </div>
         <div className="bg-card border border-border rounded-xl p-4">
           <p className="text-muted-foreground text-xs font-medium mb-1">Places Est.</p>
-          <p className="text-2xl font-bold text-foreground">${placesCost.toFixed(0)}</p>
+          <p className="text-2xl font-bold text-foreground">{fmtCost(placesCost, symbol)}</p>
         </div>
         <div className="bg-card border border-border rounded-xl p-4">
           <p className="text-muted-foreground text-xs font-medium mb-1">Grand Total</p>
-          <p className="text-2xl font-bold text-foreground">${grandTotal.toFixed(0)}</p>
+          <p className="text-2xl font-bold text-foreground">{fmtCost(grandTotal, symbol)}</p>
         </div>
       </div>
 
@@ -166,7 +169,7 @@ export default function BudgetPage() {
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${categoryColors[cat as BudgetCategory] ?? "bg-muted text-muted-foreground"}`}>
                       {cat.charAt(0).toUpperCase() + cat.slice(1)}
                     </span>
-                    <span className="text-sm font-semibold text-foreground">${amount.toFixed(0)}</span>
+                    <span className="text-sm font-semibold text-foreground">{fmtCost(amount, symbol)}</span>
                   </div>
                   <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
                     <div
@@ -271,7 +274,7 @@ export default function BudgetPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-sm font-semibold text-foreground">${item.amount.toFixed(2)}</span>
+                  <span className="text-sm font-semibold text-foreground">{fmtCost(item.amount, symbol)}</span>
                   <button
                     className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
                     onClick={() => handleDelete(item.id)}

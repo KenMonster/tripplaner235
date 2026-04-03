@@ -2,6 +2,7 @@ import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
 import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight, TrainFront, MousePointerClick, Tag as TagIcon } from "lucide-react";
+import { fmtCost } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
 import {
@@ -420,9 +421,8 @@ export default function TripDetailPage() {
               </span>
             )}
             {totalCost > 0 && (
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                <DollarSign className="w-3.5 h-3.5" />
-                {symbol}{totalCost.toFixed(0)}
+              <span className="text-xs text-muted-foreground">
+                {fmtCost(totalCost, symbol)}
               </span>
             )}
           </div>
@@ -523,9 +523,8 @@ export default function TripDetailPage() {
                         </span>
                       )}
                       {(item.estimatedCost ?? item.place?.estimatedCost) && (
-                        <span className="text-xs text-muted-foreground flex items-center gap-0.5">
-                          <DollarSign className="w-3 h-3" />
-                          {symbol}{item.estimatedCost ?? item.place?.estimatedCost}
+                        <span className="text-xs text-muted-foreground">
+                          {fmtCost(item.estimatedCost ?? item.place?.estimatedCost, symbol)}
                         </span>
                       )}
                     </div>
