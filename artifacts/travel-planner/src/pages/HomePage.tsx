@@ -1,11 +1,11 @@
 import { useState, useCallback, useRef } from "react";
 import { useLocation } from "wouter";
-import { Search, MapPin, Clock, DollarSign, Star, Trash2, Edit2, Plus, X, ChevronRight } from "lucide-react";
+import { Search, MapPin, Clock, DollarSign, Star, Trash2, Edit2, Plus, X, ChevronRight, Crosshair } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import MapView from "@/components/MapView";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useListSavedPlaces, useCreateSavedPlace, useDeleteSavedPlace, getListSavedPlacesQueryKey } from "@workspace/api-client-react";
+import { useListSavedPlaces, useDeleteSavedPlace, getListSavedPlacesQueryKey } from "@workspace/api-client-react";
 import type { SavedPlace } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
@@ -30,6 +30,8 @@ export default function HomePage() {
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [editingPlace, setEditingPlace] = useState<SavedPlace | null>(null);
   const [flyToPlace, setFlyToPlace] = useState<SavedPlace | null>(null);
+  const [clickPinCoords, setClickPinCoords] = useState<{ lng: number; lat: number } | null>(null);
+  const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { toast } = useToast();
@@ -41,6 +43,7 @@ export default function HomePage() {
 
   const handleSearch = useCallback((q: string) => {
     setSearchQuery(q);
+    setClickPinCoords(null);
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (!q.trim()) { setSearchResults([]); return; }
     searchTimerRef.current = setTimeout(async () => {
@@ -77,6 +80,54 @@ export default function HomePage() {
     queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
     toast({ title: "Place removed" });
   }, [deleteMutation, queryClient, toast]);
+
+  const handleMapClick = useCallback(async ({ lng, lat }: { lng: number; lat: number }) => {
+    setClickPinCoords({ lng, lat });
+    setActiveTab("search");
+    setSelectedFeature(null);
+    setSearchResults([]);
+    setIsReverseGeocoding(true);
+    try {
+      const token = import.meta.env.VITE_MAPBOX_TOKEN;
+      const res = await fetch(
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?access_token=${token}&limit=1`
+      );
+      const data = await res.json();
+      const feature = data.features?.[0];
+      if (feature) {
+        const synth: GeocodingFeature = {
+          id: `click-${lng}-${lat}`,
+          place_name: feature.place_name,
+          text: feature.text ?? feature.place_name.split(",")[0],
+          center: [lng, lat],
+          place_type: feature.place_type ?? ["poi"],
+        };
+        setSelectedFeature(synth);
+        setSearchQuery(synth.text);
+      } else {
+        const synth: GeocodingFeature = {
+          id: `click-${lng}-${lat}`,
+          place_name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+          text: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+          center: [lng, lat],
+          place_type: ["coordinates"],
+        };
+        setSelectedFeature(synth);
+        setSearchQuery(synth.text);
+      }
+    } catch {
+      const synth: GeocodingFeature = {
+        id: `click-${lng}-${lat}`,
+        place_name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        text: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        center: [lng, lat],
+        place_type: ["coordinates"],
+      };
+      setSelectedFeature(synth);
+    } finally {
+      setIsReverseGeocoding(false);
+    }
+  }, []);
 
   const categoryColors: Record<string, string> = {
     restaurant: "bg-orange-100 text-orange-800",
@@ -157,7 +208,7 @@ export default function HomePage() {
                     <h3 className="font-semibold text-foreground">{selectedFeature.text}</h3>
                     <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{selectedFeature.place_name}</p>
                   </div>
-                  <button onClick={() => setSelectedFeature(null)} className="text-muted-foreground hover:text-foreground p-1">
+                  <button onClick={() => { setSelectedFeature(null); setClickPinCoords(null); setSearchQuery(""); }} className="text-muted-foreground hover:text-foreground p-1">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
@@ -293,19 +344,41 @@ export default function HomePage() {
             setSelectedSavedPlace(place);
             setActiveTab("saved");
           }}
+          onMapClick={handleMapClick}
+          clickPinCoords={clickPinCoords}
         />
+        {/* Click-to-pin hint */}
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 pointer-events-none">
+          <div className="bg-black/60 text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 backdrop-blur-sm shadow">
+            <Crosshair className="w-3 h-3" />
+            Nhấp vào bản đồ để ghim địa điểm
+          </div>
+        </div>
+        {/* Reverse geocoding loader */}
+        {isReverseGeocoding && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-card border border-border rounded-full px-4 py-1.5 shadow-md text-sm text-foreground flex items-center gap-2">
+            <span className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+            Đang tìm địa điểm...
+          </div>
+        )}
       </div>
 
       {/* Save place modal */}
       {showSaveModal && selectedFeature && (
         <SavePlaceModal
           feature={selectedFeature}
-          onClose={() => setShowSaveModal(false)}
+          onClose={() => {
+            setShowSaveModal(false);
+            setClickPinCoords(null);
+            setSelectedFeature(null);
+          }}
           onSaved={() => {
             setShowSaveModal(false);
+            setClickPinCoords(null);
+            setSelectedFeature(null);
             queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
             setActiveTab("saved");
-            toast({ title: "Place saved!" });
+            toast({ title: "Đã lưu địa điểm!" });
           }}
         />
       )}

@@ -14,6 +14,8 @@ interface MapViewProps {
   onPlaceMarkerClick?: (place: SavedPlace) => void;
   routeMode?: "driving" | "walking" | "cycling";
   showRoute?: boolean;
+  onMapClick?: (coords: { lng: number; lat: number }) => void;
+  clickPinCoords?: { lng: number; lat: number } | null;
 }
 
 export default function MapView({
@@ -24,11 +26,14 @@ export default function MapView({
   onPlaceMarkerClick,
   routeMode = "driving",
   showRoute = false,
+  onMapClick,
+  clickPinCoords,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
   const routeMarkersRef = useRef<mapboxgl.Marker[]>([]);
+  const clickPinRef = useRef<mapboxgl.Marker | null>(null);
   const [webGLError, setWebGLError] = useState(false);
 
   const clearMarkers = useCallback(() => {
@@ -71,6 +76,10 @@ export default function MapView({
       onMapReady?.(map);
     });
 
+    map.on("click", (e) => {
+      onMapClick?.({ lng: e.lngLat.lng, lat: e.lngLat.lat });
+    });
+
     map.on("error", () => {});
 
     return () => {
@@ -108,6 +117,27 @@ export default function MapView({
       duration: 1200,
     });
   }, [selectedPlace]);
+
+  // Click-to-pin: show/move/remove a drop pin
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!clickPinCoords) {
+      clickPinRef.current?.remove();
+      clickPinRef.current = null;
+      return;
+    }
+    if (clickPinRef.current) {
+      clickPinRef.current.setLngLat([clickPinCoords.lng, clickPinCoords.lat]);
+    } else {
+      const el = document.createElement("div");
+      el.className = "click-pin-marker";
+      clickPinRef.current = new mapboxgl.Marker({ element: el, anchor: "bottom" })
+        .setLngLat([clickPinCoords.lng, clickPinCoords.lat])
+        .addTo(map);
+    }
+    map.flyTo({ center: [clickPinCoords.lng, clickPinCoords.lat], zoom: Math.max(map.getZoom(), 12), duration: 600 });
+  }, [clickPinCoords]);
 
   // Route + numbered markers for itinerary
   useEffect(() => {
@@ -205,7 +235,7 @@ export default function MapView({
   return (
     <div
       ref={containerRef}
-      className="w-full h-full"
+      className={`w-full h-full${onMapClick ? " cursor-crosshair" : ""}`}
       data-testid="map-container"
     />
   );
