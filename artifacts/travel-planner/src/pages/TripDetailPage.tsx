@@ -206,11 +206,12 @@ export default function TripDetailPage() {
       await deleteItemMutation.mutateAsync({ tripId, itemId: item.id });
       queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
       if (selectedItemId === item.id) setSelectedItemId(null);
+      dismissEdit();
       toast({ title: `Đã xóa "${item.place?.name ?? "địa điểm"}" khỏi lịch trình` });
     } catch {
       toast({ title: "Không thể xóa địa điểm", variant: "destructive" });
     }
-  }, [deleteItemMutation, tripId, queryClient, selectedItemId, toast]);
+  }, [deleteItemMutation, tripId, queryClient, selectedItemId, dismissEdit, toast]);
 
   const handleSaveFromMap = useCallback(async () => {
     if (!previewFeature) return;
