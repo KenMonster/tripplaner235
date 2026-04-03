@@ -33,6 +33,7 @@ export default function TripDetailPage() {
   const [dragOverItem, setDragOverItem] = useState<number | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
+  const itemRefsMap = useRef<Map<number, HTMLDivElement>>(new Map());
 
   const handleItemClick = useCallback((item: ItineraryItem) => {
     if (!item.place?.longitude || !item.place?.latitude) return;
@@ -42,6 +43,12 @@ export default function TripDetailPage() {
       zoom: 15,
       duration: 900,
     });
+  }, []);
+
+  const handleMarkerClick = useCallback((item: ItineraryItem) => {
+    setSelectedItemId(item.id);
+    const el = itemRefsMap.current.get(item.id);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, []);
 
   const { data: trip, isLoading } = useGetTrip(tripId, {
@@ -265,6 +272,7 @@ export default function TripDetailPage() {
               return (
                 <div
                   key={item.id}
+                  ref={(el) => { if (el) itemRefsMap.current.set(item.id, el); else itemRefsMap.current.delete(item.id); }}
                   draggable
                   onDragStart={() => handleDragStart(item.id)}
                   onDragOver={(e) => handleDragOver(e, item.id)}
@@ -344,6 +352,7 @@ export default function TripDetailPage() {
           itineraryItems={currentItems}
           routeMode={routeMode}
           showRoute={currentItems.length >= 2}
+          onItineraryMarkerClick={handleMarkerClick}
         />
       </div>
 

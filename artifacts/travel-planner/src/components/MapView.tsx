@@ -12,6 +12,7 @@ interface MapViewProps {
   itineraryItems?: ItineraryItem[];
   selectedPlace?: SavedPlace | null;
   onPlaceMarkerClick?: (place: SavedPlace) => void;
+  onItineraryMarkerClick?: (item: ItineraryItem) => void;
   routeMode?: "driving" | "walking" | "cycling" | "transit";
   showRoute?: boolean;
   onMapClick?: (coords: { lng: number; lat: number }) => void;
@@ -24,6 +25,7 @@ export default function MapView({
   itineraryItems = [],
   selectedPlace,
   onPlaceMarkerClick,
+  onItineraryMarkerClick,
   routeMode = "driving",
   showRoute = false,
   onMapClick,
@@ -34,7 +36,10 @@ export default function MapView({
   const markersRef = useRef<mapboxgl.Marker[]>([]);
   const routeMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const clickPinRef = useRef<mapboxgl.Marker | null>(null);
+  const onItineraryMarkerClickRef = useRef(onItineraryMarkerClick);
   const [webGLError, setWebGLError] = useState(false);
+
+  useEffect(() => { onItineraryMarkerClickRef.current = onItineraryMarkerClick; }, [onItineraryMarkerClick]);
 
   const clearMarkers = useCallback(() => {
     markersRef.current.forEach((m) => m.remove());
@@ -161,6 +166,12 @@ export default function MapView({
       const el = document.createElement("div");
       el.className = "numbered-marker";
       el.textContent = String(idx + 1);
+      el.title = item.place.name ?? "";
+      el.style.cursor = "pointer";
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onItineraryMarkerClickRef.current?.(item);
+      });
       const marker = new mapboxgl.Marker({ element: el })
         .setLngLat([item.place.longitude, item.place.latitude])
         .addTo(map);
