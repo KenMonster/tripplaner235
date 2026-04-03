@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { useParams, useLocation } from "wouter";
 import {
   ArrowLeft, Plus, Trash2, DollarSign, X, MapPin, Tag,
-  Calendar, Clock, ChevronDown, ChevronUp, TrendingUp,
+  Calendar, Clock, ChevronDown, ChevronUp, TrendingUp, Info,
 } from "lucide-react";
 import { fmtCost } from "@/lib/utils";
 import { useCurrency } from "@/context/CurrencyContext";
@@ -58,12 +58,33 @@ const budgetSchema = z.object({
 
 type BudgetFormData = z.infer<typeof budgetSchema>;
 
+type TagInfo = { id: number; name: string; color: string };
+
 function getItemCost(item: { estimatedCost?: number | null; place?: { estimatedCost?: number | null } | null }): number {
   return item.estimatedCost ?? item.place?.estimatedCost ?? 0;
 }
 
 function getItemDuration(item: { estimatedDuration?: number | null }): number {
   return item.estimatedDuration ?? 0;
+}
+
+function getItemPrimaryTag(item: { place?: (SavedPlace & { tags?: TagInfo[] }) | null }): TagInfo | null {
+  const tags = item.place?.tags ?? [];
+  return tags[0] ?? null;
+}
+
+const FIXED_TAG: TagInfo = { id: -2, name: "Chi cố định", color: "#64748b" };
+const NO_TAG: TagInfo = { id: -1, name: "Chưa có nhãn", color: "#94a3b8" };
+
+interface DaySegment {
+  tag: TagInfo;
+  amount: number;
+  pct: number;
+}
+
+interface HoveredSeg {
+  dayNumber: number;
+  tagId: number;
 }
 
 export default function BudgetPage() {
@@ -75,6 +96,7 @@ export default function BudgetPage() {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [showBudgetItems, setShowBudgetItems] = useState(false);
+  const [hoveredSeg, setHoveredSeg] = useState<HoveredSeg | null>(null);
 
   const queryOptions = { staleTime: 0, refetchOnMount: true as const, refetchOnWindowFocus: true };
 
@@ -108,7 +130,7 @@ export default function BudgetPage() {
     });
     queryClient.invalidateQueries({ queryKey: getGetTripBudgetQueryKey(tripId) });
     queryClient.invalidateQueries({ queryKey: getListBudgetItemsQueryKey(tripId) });
-    toast({ title: "Đã thêm khoản chi" });
+    toast({ title: "Đã thêm khoản chi cố định" });
     setShowForm(false);
     form.reset({ category: "transportation", description: "", amount: "" as unknown as number, dayNumber: "" });
   }
@@ -131,10 +153,10 @@ export default function BudgetPage() {
     () => allItineraryItems.reduce((sum, item) => sum + getItemCost(item), 0),
     [allItineraryItems]
   );
-  const actualCost = budget?.totalBudget ?? 0;
-  const grandTotal = itineraryCost + actualCost;
+  const fixedCostTotal = budget?.totalBudget ?? 0;
+  const grandTotal = itineraryCost + fixedCostTotal;
   const totalPlaces = allItineraryItems.length;
-  const avgPerDay = trip?.totalDays ? grandTotal / trip.totalDays : 0;
+  const avgPerDay = trip?.totalDays ? Math.round(grandTotal / trip.totalDays) : 0;
   const totalDurationMins = allItineraryItems.reduce((sum, item) => sum + getItemDuration(item), 0);
 
   const placesWithCost = useMemo(
@@ -142,22 +164,51 @@ export default function BudgetPage() {
     [allItineraryItems]
   );
 
+  // Build per-day data with tag segments
   const perDayData = useMemo(() => {
     if (!trip?.days) return [];
     const budgetDailyMap: Record<number, number> = {};
     (budget?.dailyTotals ?? []).forEach(({ dayNumber, total }) => {
       budgetDailyMap[dayNumber] = total;
     });
+
     return trip.days.map((day) => {
-      const itineraryCostDay = day.items.reduce((sum, item) => sum + getItemCost(item), 0);
-      const budgetCostDay = budgetDailyMap[day.dayNumber] ?? 0;
+      const tagMap = new Map<number, { tag: TagInfo; amount: number }>();
+
+      for (const item of day.items) {
+        const cost = getItemCost(item);
+        if (cost === 0) continue;
+        const primaryTag = getItemPrimaryTag(item as Parameters<typeof getItemPrimaryTag>[0]);
+        const tag = primaryTag ?? NO_TAG;
+        const existing = tagMap.get(tag.id);
+        if (existing) {
+          existing.amount += cost;
+        } else {
+          tagMap.set(tag.id, { tag, amount: cost });
+        }
+      }
+
+      const fixedCostDay = budgetDailyMap[day.dayNumber] ?? 0;
+      if (fixedCostDay > 0) {
+        tagMap.set(FIXED_TAG.id, { tag: FIXED_TAG, amount: fixedCostDay });
+      }
+
+      const dayTotal = Array.from(tagMap.values()).reduce((s, e) => s + e.amount, 0);
+
+      const segments: DaySegment[] = Array.from(tagMap.values())
+        .sort((a, b) => b.amount - a.amount)
+        .map((e) => ({
+          tag: e.tag,
+          amount: e.amount,
+          pct: dayTotal > 0 ? (e.amount / dayTotal) * 100 : 0,
+        }));
+
       return {
         dayNumber: day.dayNumber,
         date: day.date,
-        itineraryCost: itineraryCostDay,
-        budgetCost: budgetCostDay,
-        total: itineraryCostDay + budgetCostDay,
+        total: dayTotal,
         placesCount: day.items.length,
+        segments,
       };
     });
   }, [trip, budget]);
@@ -165,13 +216,14 @@ export default function BudgetPage() {
   const maxDayCost = Math.max(...perDayData.map((d) => d.total), 1);
   const peakDay = perDayData.reduce((best, d) => (d.total > best.total ? d : best), perDayData[0] ?? { total: 0, dayNumber: 0 });
 
+  // Per-tag totals (across all days)
   const perTagData = useMemo(() => {
     const tagMap = new Map<number, { id: number; name: string; color: string; total: number; count: number }>();
     let noTagTotal = 0;
     let noTagCount = 0;
     for (const item of allItineraryItems) {
       const cost = getItemCost(item);
-      const tags = (item.place as SavedPlace & { tags?: { id: number; name: string; color: string }[] })?.tags ?? [];
+      const tags = (item.place as SavedPlace & { tags?: TagInfo[] })?.tags ?? [];
       if (tags.length === 0) {
         noTagTotal += cost;
         noTagCount++;
@@ -231,25 +283,27 @@ export default function BudgetPage() {
                 </p>
               )}
             </div>
-            <Button onClick={() => { setShowForm(true); setShowBudgetItems(true); }} data-testid="button-add-budget-item">
+            <Button
+              onClick={() => { setShowForm(true); setShowBudgetItems(true); }}
+              data-testid="button-add-budget-item"
+            >
               <Plus className="w-4 h-4 mr-2" />
-              Thêm khoản chi
+              Khoản chi cố định
             </Button>
           </div>
         </div>
 
         {/* Summary Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {/* Total estimated */}
           <div className="bg-primary text-primary-foreground rounded-xl p-4 col-span-2 sm:col-span-1">
             <p className="text-primary-foreground/70 text-xs font-medium mb-1">Tổng dự kiến</p>
-            <p className="text-2xl font-bold">{fmtCost(grandTotal, symbol)}</p>
-            <p className="text-primary-foreground/60 text-xs mt-1">
-              lịch trình {fmtCost(itineraryCost, symbol)} + thực tế {fmtCost(actualCost, symbol)}
+            <p className="text-lg font-bold leading-tight break-all">{fmtCost(grandTotal, symbol)}</p>
+            <p className="text-primary-foreground/60 text-[11px] mt-1 leading-snug">
+              lịch trình {fmtCost(itineraryCost, symbol)}<br />
+              + cố định {fmtCost(fixedCostTotal, symbol)}
             </p>
           </div>
 
-          {/* Places count */}
           <div className="bg-card border border-border rounded-xl p-4">
             <div className="flex items-center gap-1.5 mb-1">
               <MapPin className="w-3.5 h-3.5 text-primary" />
@@ -259,17 +313,15 @@ export default function BudgetPage() {
             <p className="text-muted-foreground text-xs mt-1">trong lịch trình</p>
           </div>
 
-          {/* Avg per day */}
           <div className="bg-card border border-border rounded-xl p-4">
             <div className="flex items-center gap-1.5 mb-1">
               <Calendar className="w-3.5 h-3.5 text-primary" />
               <p className="text-muted-foreground text-xs font-medium">TB/ngày</p>
             </div>
-            <p className="text-2xl font-bold text-foreground">{fmtCost(avgPerDay, symbol)}</p>
+            <p className="text-lg font-bold text-foreground leading-tight break-all">{fmtCost(avgPerDay, symbol)}</p>
             <p className="text-muted-foreground text-xs mt-1">bình quân mỗi ngày</p>
           </div>
 
-          {/* Peak day OR duration */}
           {totalDurationMins > 0 ? (
             <div className="bg-card border border-border rounded-xl p-4">
               <div className="flex items-center gap-1.5 mb-1">
@@ -287,7 +339,7 @@ export default function BudgetPage() {
                 <TrendingUp className="w-3.5 h-3.5 text-primary" />
                 <p className="text-muted-foreground text-xs font-medium">Ngày tốn nhất</p>
               </div>
-              <p className="text-xl font-bold text-foreground">
+              <p className="text-lg font-bold text-foreground leading-tight break-all">
                 {peakDay?.total > 0 ? fmtCost(peakDay.total, symbol) : "—"}
               </p>
               <p className="text-muted-foreground text-xs mt-1">
@@ -297,7 +349,7 @@ export default function BudgetPage() {
           )}
         </div>
 
-        {/* Per-day breakdown */}
+        {/* Per-day breakdown with tag-colored bars */}
         {perDayData.length > 0 && (
           <div className="bg-card border border-border rounded-xl p-5">
             <div className="flex items-center gap-2 mb-4">
@@ -307,57 +359,84 @@ export default function BudgetPage() {
               <h2 className="text-sm font-semibold text-foreground">Chi phí theo từng ngày</h2>
             </div>
             <div className="space-y-4">
-              {perDayData.map((day) => (
-                <div key={day.dayNumber}>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-foreground">Ngày {day.dayNumber}</span>
-                      <span className="text-xs text-muted-foreground">{format(parseISO(day.date), "dd/MM")}</span>
-                      {day.placesCount > 0 && (
-                        <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full">
-                          {day.placesCount} địa điểm
+              {perDayData.map((day) => {
+                const isHoveringThisDay = hoveredSeg?.dayNumber === day.dayNumber;
+                const hoveredSegData = isHoveringThisDay
+                  ? day.segments.find((s) => s.tag.id === hoveredSeg?.tagId)
+                  : null;
+                const barWidthPct = maxDayCost > 0 ? (day.total / maxDayCost) * 100 : 0;
+
+                return (
+                  <div key={day.dayNumber}>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-foreground">Ngày {day.dayNumber}</span>
+                        <span className="text-xs text-muted-foreground">{format(parseISO(day.date), "dd/MM")}</span>
+                        {day.placesCount > 0 && (
+                          <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full">
+                            {day.placesCount} địa điểm
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-sm font-semibold text-foreground">{fmtCost(day.total, symbol)}</span>
+                    </div>
+
+                    {/* Stacked tag bar */}
+                    <div
+                      className="w-full h-4 bg-muted rounded-full overflow-hidden flex"
+                      onMouseLeave={() => setHoveredSeg(null)}
+                    >
+                      {/* Colored portion scaled to maxDay */}
+                      <div
+                        className="h-full flex shrink-0 rounded-full overflow-hidden"
+                        style={{ width: `${barWidthPct}%` }}
+                      >
+                        {day.segments.map((seg, idx) => {
+                          const isActive = isHoveringThisDay && hoveredSeg?.tagId === seg.tag.id;
+                          const isOtherHovered = isHoveringThisDay && hoveredSeg !== null && !isActive;
+                          return (
+                            <div
+                              key={seg.tag.id}
+                              className="h-full cursor-pointer transition-all duration-150"
+                              style={{
+                                width: `${seg.pct}%`,
+                                backgroundColor: isOtherHovered ? "#d1d5db" : seg.tag.color,
+                                opacity: isOtherHovered ? 0.5 : 1,
+                                borderRadius: idx === 0 ? "9999px 0 0 9999px" : idx === day.segments.length - 1 ? "0 9999px 9999px 0" : "0",
+                              }}
+                              onMouseEnter={() => setHoveredSeg({ dayNumber: day.dayNumber, tagId: seg.tag.id })}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Hover info or default legend */}
+                    <div className="mt-1.5 min-h-[18px]">
+                      {hoveredSegData ? (
+                        <span className="flex items-center gap-1.5 text-xs font-medium">
+                          <span className="w-2 h-2 rounded-full inline-block shrink-0" style={{ backgroundColor: hoveredSegData.tag.color }} />
+                          <span className="text-foreground">{hoveredSegData.tag.name}</span>
+                          <span className="text-muted-foreground">·</span>
+                          <span className="text-foreground">{fmtCost(hoveredSegData.amount, symbol)}</span>
+                          <span className="text-muted-foreground">({hoveredSegData.pct.toFixed(0)}%)</span>
                         </span>
+                      ) : day.total === 0 ? (
+                        <span className="text-xs text-muted-foreground">Chưa có chi phí dự kiến</span>
+                      ) : (
+                        <div className="flex gap-2 flex-wrap">
+                          {day.segments.map((seg) => (
+                            <span key={seg.tag.id} className="flex items-center gap-1 text-xs text-muted-foreground">
+                              <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ backgroundColor: seg.tag.color }} />
+                              {seg.tag.name}
+                            </span>
+                          ))}
+                        </div>
                       )}
                     </div>
-                    <span className="text-sm font-semibold text-foreground">{fmtCost(day.total, symbol)}</span>
                   </div>
-                  <div className="w-full h-3 bg-muted rounded-full overflow-hidden flex">
-                    {day.itineraryCost > 0 && (
-                      <div
-                        className="h-full bg-primary/60 transition-all duration-500"
-                        style={{ width: `${(day.itineraryCost / maxDayCost) * 100}%` }}
-                        title={`Lịch trình: ${fmtCost(day.itineraryCost, symbol)}`}
-                      />
-                    )}
-                    {day.budgetCost > 0 && (
-                      <div
-                        className="h-full bg-primary transition-all duration-500"
-                        style={{ width: `${(day.budgetCost / maxDayCost) * 100}%` }}
-                        title={`Thực tế: ${fmtCost(day.budgetCost, symbol)}`}
-                      />
-                    )}
-                  </div>
-                  {(day.itineraryCost > 0 || day.budgetCost > 0) && (
-                    <div className="flex gap-3 mt-1.5">
-                      {day.itineraryCost > 0 && (
-                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <span className="w-2 h-2 rounded-full bg-primary/60 inline-block" />
-                          Lịch trình {fmtCost(day.itineraryCost, symbol)}
-                        </span>
-                      )}
-                      {day.budgetCost > 0 && (
-                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <span className="w-2 h-2 rounded-full bg-primary inline-block" />
-                          Thực tế {fmtCost(day.budgetCost, symbol)}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {day.total === 0 && (
-                    <p className="text-xs text-muted-foreground mt-1">Chưa có chi phí</p>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -417,9 +496,7 @@ export default function BudgetPage() {
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <MapPin className="w-8 h-8 text-muted-foreground/30 mb-2" />
               <p className="text-sm font-medium text-foreground">Chưa có địa điểm nào có chi phí</p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Vào lịch trình và nhập chi phí cho từng địa điểm
-              </p>
+              <p className="text-xs text-muted-foreground mt-1">Vào lịch trình và nhập chi phí cho từng địa điểm</p>
             </div>
           ) : (
             <div className="divide-y divide-border">
@@ -435,7 +512,7 @@ export default function BudgetPage() {
                     </span>
                   </div>
                   {day.items.map((item) => {
-                    const place = item.place as SavedPlace & { tags?: { id: number; name: string; color: string }[] };
+                    const place = item.place as SavedPlace & { tags?: TagInfo[] };
                     const cost = getItemCost(item);
                     return (
                       <div key={item.id} className="flex items-center justify-between px-5 py-3 hover:bg-muted/20 transition-colors">
@@ -472,7 +549,7 @@ export default function BudgetPage() {
           )}
         </div>
 
-        {/* Extra budget items (collapsible) */}
+        {/* Fixed cost items (collapsible) */}
         <div className="bg-card border border-border rounded-xl overflow-hidden">
           <button
             className="w-full flex items-center justify-between p-5 hover:bg-muted/30 transition-colors"
@@ -483,11 +560,11 @@ export default function BudgetPage() {
                 <DollarSign className="w-4 h-4 text-primary" />
               </div>
               <span className="text-sm font-semibold text-foreground">
-                Khoản chi bổ sung ({budgetItems.length})
+                Khoản chi cố định ({budgetItems.length})
               </span>
               {budgetItems.length > 0 && (
                 <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full">
-                  {fmtCost(actualCost, symbol)}
+                  {fmtCost(fixedCostTotal, symbol)}
                 </span>
               )}
             </div>
@@ -496,11 +573,19 @@ export default function BudgetPage() {
 
           {showBudgetItems && (
             <div className="border-t border-border">
+              {/* Hint */}
+              <div className="flex items-start gap-2 px-5 py-3 bg-muted/30 border-b border-border">
+                <Info className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" />
+                <p className="text-xs text-muted-foreground">
+                  Dùng để thêm những khoản chi cố định như <span className="font-medium text-foreground">vé máy bay, phí thuê xe, khách sạn</span>... không gắn với địa điểm cụ thể trong lịch trình.
+                </p>
+              </div>
+
               {/* Form */}
               {showForm ? (
                 <div className="p-5 border-b border-border">
                   <div className="flex items-center justify-between mb-4">
-                    <span className="text-sm font-semibold">Thêm khoản chi</span>
+                    <span className="text-sm font-semibold">Thêm khoản chi cố định</span>
                     <button onClick={() => setShowForm(false)} className="text-muted-foreground hover:text-foreground p-1">
                       <X className="w-4 h-4" />
                     </button>
@@ -529,7 +614,7 @@ export default function BudgetPage() {
                         <FormField control={form.control} name="amount" render={({ field }) => (
                           <FormItem>
                             <FormLabel>Số tiền ({symbol})</FormLabel>
-                            <FormControl><Input type="number" step="0.01" placeholder="0.00" {...field} data-testid="input-budget-amount" /></FormControl>
+                            <FormControl><Input type="number" step="1" placeholder="0" {...field} data-testid="input-budget-amount" /></FormControl>
                             <FormMessage />
                           </FormItem>
                         )} />
@@ -537,7 +622,7 @@ export default function BudgetPage() {
                       <FormField control={form.control} name="description" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Mô tả</FormLabel>
-                          <FormControl><Input placeholder="Vé máy bay, khách sạn..." {...field} data-testid="input-budget-description" /></FormControl>
+                          <FormControl><Input placeholder="Vé máy bay, thuê xe, phí khách sạn..." {...field} data-testid="input-budget-description" /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )} />
@@ -568,7 +653,7 @@ export default function BudgetPage() {
                     onClick={() => setShowForm(true)}
                   >
                     <Plus className="w-4 h-4" />
-                    Thêm khoản chi mới
+                    Thêm khoản chi cố định
                   </button>
                 </div>
               )}
@@ -577,7 +662,7 @@ export default function BudgetPage() {
               {budgetItems.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 text-center">
                   <DollarSign className="w-7 h-7 text-muted-foreground/30 mb-2" />
-                  <p className="text-sm text-muted-foreground">Chưa có khoản chi bổ sung</p>
+                  <p className="text-sm text-muted-foreground">Chưa có khoản chi cố định nào</p>
                 </div>
               ) : (
                 <div className="divide-y divide-border">
