@@ -1,4 +1,5 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useCallback } from "react";
+import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
 import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight, TrainFront } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,18 @@ export default function TripDetailPage() {
   const [showAddPlace, setShowAddPlace] = useState(false);
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [dragOverItem, setDragOverItem] = useState<number | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
+  const mapRef = useRef<mapboxgl.Map | null>(null);
+
+  const handleItemClick = useCallback((item: ItineraryItem) => {
+    if (!item.place?.longitude || !item.place?.latitude) return;
+    setSelectedItemId(item.id);
+    mapRef.current?.flyTo({
+      center: [item.place.longitude, item.place.latitude],
+      zoom: 15,
+      duration: 900,
+    });
+  }, []);
 
   const { data: trip, isLoading } = useGetTrip(tripId, {
     query: { enabled: !!tripId, queryKey: getGetTripQueryKey(tripId) },
@@ -198,7 +211,7 @@ export default function TripDetailPage() {
                   ? "text-primary border-primary"
                   : "text-muted-foreground border-transparent hover:text-foreground"
               }`}
-              onClick={() => setActiveDay(day.dayNumber)}
+              onClick={() => { setActiveDay(day.dayNumber); setSelectedItemId(null); }}
               data-testid={`tab-day-${day.dayNumber}`}
             >
               Day {day.dayNumber}
@@ -246,52 +259,69 @@ export default function TripDetailPage() {
               <p className="text-xs text-muted-foreground mt-1">Add places from your saved list</p>
             </div>
           ) : (
-            currentItems.map((item, idx) => (
-              <div
-                key={item.id}
-                draggable
-                onDragStart={() => handleDragStart(item.id)}
-                onDragOver={(e) => handleDragOver(e, item.id)}
-                onDrop={handleDrop}
-                onDragEnd={() => { setDraggedItem(null); setDragOverItem(null); }}
-                className={`flex items-start gap-2 bg-card border rounded-lg p-3 transition-all cursor-grab active:cursor-grabbing ${
-                  dragOverItem === item.id ? "border-primary bg-primary/5" : "border-border hover:shadow-sm"
-                }`}
-                data-testid={`itinerary-item-${item.id}`}
-              >
-                <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
-                  <GripVertical className="w-4 h-4 text-muted-foreground/50" />
-                  <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center shrink-0">
-                    {idx + 1}
-                  </span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-foreground truncate">{item.place?.name ?? item.customName ?? "Place"}</p>
-                  <p className="text-xs text-muted-foreground truncate mt-0.5">{item.place?.address}</p>
-                  <div className="flex gap-3 mt-1">
-                    {(item.estimatedDuration ?? item.place?.estimatedDuration) && (
-                      <span className="text-xs text-muted-foreground flex items-center gap-0.5">
-                        <Clock className="w-3 h-3" />
-                        {item.estimatedDuration ?? item.place?.estimatedDuration}min
-                      </span>
-                    )}
-                    {(item.estimatedCost ?? item.place?.estimatedCost) && (
-                      <span className="text-xs text-muted-foreground flex items-center gap-0.5">
-                        <DollarSign className="w-3 h-3" />
-                        ${item.estimatedCost ?? item.place?.estimatedCost}
-                      </span>
+            currentItems.map((item, idx) => {
+              const isSelected = selectedItemId === item.id;
+              const isDragOver = dragOverItem === item.id;
+              return (
+                <div
+                  key={item.id}
+                  draggable
+                  onDragStart={() => handleDragStart(item.id)}
+                  onDragOver={(e) => handleDragOver(e, item.id)}
+                  onDrop={handleDrop}
+                  onDragEnd={() => { setDraggedItem(null); setDragOverItem(null); }}
+                  onClick={() => handleItemClick(item)}
+                  className={`flex items-start gap-2 bg-card border rounded-lg p-3 transition-all cursor-pointer ${
+                    isSelected
+                      ? "border-primary ring-2 ring-primary/20 bg-primary/5 shadow-sm"
+                      : isDragOver
+                      ? "border-primary bg-primary/5 cursor-grab"
+                      : "border-border hover:shadow-sm hover:border-primary/40 cursor-grab active:cursor-grabbing"
+                  }`}
+                  data-testid={`itinerary-item-${item.id}`}
+                >
+                  <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
+                    <GripVertical className="w-4 h-4 text-muted-foreground/50" />
+                    <span className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                      isSelected ? "bg-primary text-primary-foreground ring-2 ring-primary/30" : "bg-primary text-primary-foreground"
+                    }`}>
+                      {idx + 1}
+                    </span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-foreground truncate">{item.place?.name ?? item.customName ?? "Place"}</p>
+                    <p className="text-xs text-muted-foreground truncate mt-0.5">{item.place?.address}</p>
+                    <div className="flex gap-3 mt-1">
+                      {(item.estimatedDuration ?? item.place?.estimatedDuration) && (
+                        <span className="text-xs text-muted-foreground flex items-center gap-0.5">
+                          <Clock className="w-3 h-3" />
+                          {item.estimatedDuration ?? item.place?.estimatedDuration}min
+                        </span>
+                      )}
+                      {(item.estimatedCost ?? item.place?.estimatedCost) && (
+                        <span className="text-xs text-muted-foreground flex items-center gap-0.5">
+                          <DollarSign className="w-3 h-3" />
+                          ${item.estimatedCost ?? item.place?.estimatedCost}
+                        </span>
+                      )}
+                    </div>
+                    {isSelected && item.place?.latitude && (
+                      <p className="text-[10px] text-primary mt-1.5 flex items-center gap-0.5">
+                        <MapPin className="w-3 h-3" />
+                        Đang xem trên bản đồ
+                      </p>
                     )}
                   </div>
+                  <button
+                    className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors shrink-0"
+                    onClick={(e) => { e.stopPropagation(); handleRemoveItem(item.id); }}
+                    data-testid={`button-remove-item-${item.id}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <button
-                  className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors shrink-0"
-                  onClick={() => handleRemoveItem(item.id)}
-                  data-testid={`button-remove-item-${item.id}`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))
+              );
+            })
           )}
 
           <Button
@@ -310,6 +340,7 @@ export default function TripDetailPage() {
       {/* Map */}
       <div className="flex-1 relative">
         <MapView
+          onMapReady={(map) => { mapRef.current = map; }}
           itineraryItems={currentItems}
           routeMode={routeMode}
           showRoute={currentItems.length >= 2}
