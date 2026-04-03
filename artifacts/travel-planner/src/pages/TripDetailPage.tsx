@@ -15,6 +15,7 @@ import {
   getListSavedPlacesQueryKey,
   useListTags,
   useSetPlaceTags,
+  useUpdateSavedPlace,
   getListTagsQueryKey,
 } from "@workspace/api-client-react";
 import type { ItineraryItem, SavedPlace, Tag } from "@workspace/api-client-react";
@@ -53,6 +54,9 @@ export default function TripDetailPage() {
   const [formCost, setFormCost] = useState("");
   const [formTagIds, setFormTagIds] = useState<number[]>([]);
   const [filterTagIds, setFilterTagIds] = useState<Set<number>>(new Set());
+  const [editingPlace, setEditingPlace] = useState<SavedPlace | null>(null);
+  const [editFormTagIds, setEditFormTagIds] = useState<number[]>([]);
+  const [editFormCost, setEditFormCost] = useState("");
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const { symbol } = useCurrency();
@@ -68,6 +72,14 @@ export default function TripDetailPage() {
       zoom: 15,
       duration: 900,
     });
+    const place = item.place as SavedPlace;
+    setEditingPlace(place);
+    setEditFormTagIds(place.tags?.map((t) => t.id) ?? []);
+    setEditFormCost(place.estimatedCost != null ? String(place.estimatedCost) : "");
+    // Dismiss any active map-click preview
+    setClickPinCoords(null);
+    setPreviewFeature(null);
+    setShowSaveForm(false);
   }, []);
 
   const handleMarkerClick = useCallback((item: ItineraryItem) => {
@@ -80,6 +92,9 @@ export default function TripDetailPage() {
     setClickPinCoords({ lng, lat });
     setPreviewFeature(null);
     setIsReverseGeocoding(true);
+    setEditingPlace(null);
+    setEditFormTagIds([]);
+    setEditFormCost("");
     try {
       const token = import.meta.env.VITE_MAPBOX_TOKEN;
       const res = await fetch(
@@ -120,6 +135,7 @@ export default function TripDetailPage() {
   const createPlaceMutation = useCreateSavedPlace();
   const { data: allTags = [] } = useListTags();
   const setPlaceTagsMutation = useSetPlaceTags();
+  const updatePlaceMutation = useUpdateSavedPlace();
 
   const handleSaveFromMap = useCallback(async () => {
     if (!previewFeature) return;
@@ -155,6 +171,29 @@ export default function TripDetailPage() {
       toast({ title: "Lỗi khi lưu địa điểm", variant: "destructive" });
     }
   }, [previewFeature, formName, formCost, formTagIds, createPlaceMutation, setPlaceTagsMutation, createItemMutation, tripId, activeDay, queryClient, dismissPin, toast]);
+
+  const dismissEdit = useCallback(() => {
+    setEditingPlace(null);
+    setEditFormTagIds([]);
+    setEditFormCost("");
+  }, []);
+
+  const handleSaveEdit = useCallback(async () => {
+    if (!editingPlace) return;
+    try {
+      await updatePlaceMutation.mutateAsync({
+        id: editingPlace.id,
+        data: { estimatedCost: editFormCost !== "" ? Number(editFormCost) : null },
+      });
+      await setPlaceTagsMutation.mutateAsync({ placeId: editingPlace.id, tagIds: editFormTagIds });
+      queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+      queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
+      dismissEdit();
+      toast({ title: "Đã cập nhật địa điểm!" });
+    } catch {
+      toast({ title: "Lỗi khi cập nhật", variant: "destructive" });
+    }
+  }, [editingPlace, editFormCost, editFormTagIds, updatePlaceMutation, setPlaceTagsMutation, queryClient, tripId, dismissEdit, toast]);
 
   useEffect(() => {
     if (!mapReady || !trip || hasAutoFlownRef.current) return;
@@ -547,6 +586,86 @@ export default function TripDetailPage() {
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-card border border-border shadow-lg text-sm px-4 py-2 rounded-full flex items-center gap-2">
             <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
             Đang tải thông tin...
+          </div>
+        )}
+
+        {/* Edit panel for existing itinerary place — bottom-right of map */}
+        {editingPlace && !previewFeature && !isReverseGeocoding && (
+          <div className="absolute bottom-4 right-4 bg-card border border-border rounded-xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 duration-200" style={{ width: "300px" }}>
+            <div className="flex items-start justify-between gap-2 px-3.5 pt-3.5 pb-1">
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold text-foreground leading-snug line-clamp-1">{editingPlace.name}</p>
+                <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">{editingPlace.address}</p>
+              </div>
+              <button
+                onClick={dismissEdit}
+                className="shrink-0 p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors mt-0.5"
+              >
+                <Plus className="w-3.5 h-3.5 rotate-45" />
+              </button>
+            </div>
+            <div className="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-border mt-1">
+              {/* Tags */}
+              {allTags.length > 0 && (
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Tag</label>
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {allTags.map((tag) => {
+                      const selected = editFormTagIds.includes(tag.id);
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() => setEditFormTagIds((prev) =>
+                            selected ? prev.filter((id) => id !== tag.id) : [...prev, tag.id]
+                          )}
+                          style={selected
+                            ? { background: tag.color, color: "#fff", borderColor: tag.color }
+                            : { background: tag.color + "20", color: tag.color, borderColor: tag.color + "50" }
+                          }
+                          className="text-[11px] font-medium px-2 py-0.5 rounded-full border transition-all"
+                        >
+                          {tag.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {/* Estimated cost */}
+              <div>
+                <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Chi phí dự kiến ({symbol})</label>
+                <div className="relative mt-1">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{symbol}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={editFormCost}
+                    onChange={(e) => setEditFormCost(e.target.value)}
+                    className="w-full text-sm border border-border rounded-md pl-7 pr-2.5 py-1.5 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+              </div>
+              {/* Buttons */}
+              <div className="flex gap-2 pt-0.5">
+                <button
+                  onClick={dismissEdit}
+                  className="flex-1 text-sm border border-border rounded-lg py-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                >
+                  Quay lại
+                </button>
+                <button
+                  onClick={handleSaveEdit}
+                  disabled={updatePlaceMutation.isPending || setPlaceTagsMutation.isPending}
+                  className="flex-1 bg-primary text-primary-foreground text-sm font-medium py-1.5 rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center justify-center gap-1"
+                >
+                  {(updatePlaceMutation.isPending || setPlaceTagsMutation.isPending) ? (
+                    <><div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />Đang lưu...</>
+                  ) : "Lưu ngay"}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
