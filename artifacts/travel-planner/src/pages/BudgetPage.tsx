@@ -8,6 +8,7 @@ import { fmtCost } from "@/lib/utils";
 import { useCurrency } from "@/context/CurrencyContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useForm } from "react-hook-form";
@@ -693,11 +694,12 @@ export default function BudgetPage() {
                         <FormItem>
                           <FormLabel className="text-sm">Số tiền ({symbol})</FormLabel>
                           <FormControl>
-                            <Input
-                              type="number"
-                              step="1"
+                            <CurrencyInput
                               placeholder="0"
-                              {...field}
+                              value={field.value}
+                              onChange={field.onChange}
+                              onBlur={field.onBlur}
+                              name={field.name}
                               data-testid="input-budget-amount"
                             />
                           </FormControl>

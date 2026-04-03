@@ -4,6 +4,7 @@ import { z } from "zod";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCreateSavedPlace } from "@workspace/api-client-react";
@@ -124,8 +125,17 @@ export default function SavePlaceModal({ feature, onClose, onSaved }: Props) {
               )} />
               <FormField control={form.control} name="estimatedCost" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Est. Cost ($)</FormLabel>
-                  <FormControl><Input type="number" placeholder="25" {...field} data-testid="input-place-cost" /></FormControl>
+                  <FormLabel>Chi phí dự kiến</FormLabel>
+                  <FormControl>
+                    <CurrencyInput
+                      placeholder="0"
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      name={field.name}
+                      data-testid="input-place-cost"
+                    />
+                  </FormControl>
                   <FormMessage />
                 </FormItem>
               )} />

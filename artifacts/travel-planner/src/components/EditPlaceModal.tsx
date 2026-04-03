@@ -4,6 +4,7 @@ import { z } from "zod";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useUpdateSavedPlace } from "@workspace/api-client-react";
@@ -119,8 +120,16 @@ export default function EditPlaceModal({ place, onClose, onSaved }: Props) {
               )} />
               <FormField control={form.control} name="estimatedCost" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Est. Cost ($)</FormLabel>
-                  <FormControl><Input type="number" {...field} data-testid="input-edit-cost" /></FormControl>
+                  <FormLabel>Chi phí dự kiến</FormLabel>
+                  <FormControl>
+                    <CurrencyInput
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      name={field.name}
+                      data-testid="input-edit-cost"
+                    />
+                  </FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
