@@ -1,0 +1,353 @@
+import { useState, useRef } from "react";
+import { useParams, useLocation } from "wouter";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import MapView from "@/components/MapView";
+import {
+  useGetTrip,
+  useListSavedPlaces,
+  useCreateItineraryItem,
+  useDeleteItineraryItem,
+  useReorderItineraryItems,
+  getGetTripQueryKey,
+} from "@workspace/api-client-react";
+import type { ItineraryItem, SavedPlace } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
+import { format, parseISO } from "date-fns";
+
+type RouteMode = "driving" | "walking" | "cycling";
+
+export default function TripDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const tripId = Number(id);
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const [activeDay, setActiveDay] = useState(1);
+  const [routeMode, setRouteMode] = useState<RouteMode>("driving");
+  const [showAddPlace, setShowAddPlace] = useState(false);
+  const [draggedItem, setDraggedItem] = useState<number | null>(null);
+  const [dragOverItem, setDragOverItem] = useState<number | null>(null);
+
+  const { data: trip, isLoading } = useGetTrip(tripId, {
+    query: { enabled: !!tripId, queryKey: getGetTripQueryKey(tripId) },
+  });
+  const { data: savedPlaces = [] } = useListSavedPlaces();
+  const createItemMutation = useCreateItineraryItem();
+  const deleteItemMutation = useDeleteItineraryItem();
+  const reorderMutation = useReorderItineraryItems();
+
+  const currentDay = trip?.days?.find((d) => d.dayNumber === activeDay);
+  const currentItems: ItineraryItem[] = currentDay?.items ?? [];
+
+  const totalDuration = currentItems.reduce((sum, item) => sum + (item.estimatedDuration ?? item.place?.estimatedDuration ?? 0), 0);
+  const totalCost = currentItems.reduce((sum, item) => sum + (item.estimatedCost ?? item.place?.estimatedCost ?? 0), 0);
+
+  async function handleAddPlace(place: SavedPlace) {
+    await createItemMutation.mutateAsync({
+      tripId,
+      dayNumber: activeDay,
+      data: { savedPlaceId: place.id },
+    });
+    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+    setShowAddPlace(false);
+    toast({ title: `${place.name} added to Day ${activeDay}` });
+  }
+
+  async function handleRemoveItem(itemId: number) {
+    await deleteItemMutation.mutateAsync({ tripId, itemId });
+    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+  }
+
+  function handleDragStart(itemId: number) {
+    setDraggedItem(itemId);
+  }
+
+  function handleDragOver(e: React.DragEvent, itemId: number) {
+    e.preventDefault();
+    setDragOverItem(itemId);
+  }
+
+  async function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    if (draggedItem == null || dragOverItem == null || draggedItem === dragOverItem) {
+      setDraggedItem(null);
+      setDragOverItem(null);
+      return;
+    }
+    const ids = currentItems.map((i) => i.id);
+    const fromIdx = ids.indexOf(draggedItem);
+    const toIdx = ids.indexOf(dragOverItem);
+    const newIds = [...ids];
+    newIds.splice(fromIdx, 1);
+    newIds.splice(toIdx, 0, draggedItem);
+
+    setDraggedItem(null);
+    setDragOverItem(null);
+
+    await reorderMutation.mutateAsync({ tripId, dayNumber: activeDay, data: { itemIds: newIds } });
+    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex h-full items-center justify-center">
+        <div className="text-center">
+          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-sm text-muted-foreground">Loading trip...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!trip) {
+    return (
+      <div className="flex h-full items-center justify-center">
+        <div className="text-center">
+          <p className="text-muted-foreground">Trip not found</p>
+          <Button variant="outline" className="mt-4" onClick={() => setLocation("/trips")}>
+            Back to Trips
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const days = trip.days ?? [];
+  const addedPlaceIds = new Set(currentItems.map((i) => i.savedPlaceId).filter(Boolean));
+
+  return (
+    <div className="flex h-full w-full overflow-hidden">
+      {/* Left panel */}
+      <div className="w-[400px] min-w-[400px] flex flex-col bg-sidebar border-r border-sidebar-border shadow-sm z-10 overflow-hidden">
+        {/* Header */}
+        <div className="p-4 border-b border-border">
+          <button
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-3 transition-colors"
+            onClick={() => setLocation("/trips")}
+            data-testid="button-back-trips"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            My Trips
+          </button>
+          <h1 className="text-lg font-bold text-foreground">{trip.name}</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {format(parseISO(trip.startDate), "MMM d")} — {format(parseISO(trip.endDate), "MMM d, yyyy")} · {trip.totalDays} days
+          </p>
+
+          {/* Route mode */}
+          <div className="flex gap-1 mt-3">
+            {(["driving", "walking", "cycling"] as RouteMode[]).map((mode) => {
+              const Icon = mode === "driving" ? Car : mode === "walking" ? PersonStanding : Bike;
+              return (
+                <button
+                  key={mode}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    routeMode === mode ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"
+                  }`}
+                  onClick={() => setRouteMode(mode)}
+                  data-testid={`button-mode-${mode}`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {mode.charAt(0).toUpperCase() + mode.slice(1)}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Budget button */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full mt-3"
+            onClick={() => setLocation(`/trips/${tripId}/budget`)}
+            data-testid="button-view-budget"
+          >
+            <DollarSign className="w-4 h-4 mr-1.5" />
+            View Budget
+          </Button>
+        </div>
+
+        {/* Day tabs */}
+        <div className="flex items-center border-b border-border overflow-x-auto scrollbar-none px-2">
+          <button
+            className="p-1 text-muted-foreground hover:text-foreground shrink-0"
+            onClick={() => setActiveDay(Math.max(1, activeDay - 1))}
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          {days.map((day) => (
+            <button
+              key={day.dayNumber}
+              className={`px-3 py-2.5 text-xs font-medium whitespace-nowrap transition-colors shrink-0 border-b-2 ${
+                activeDay === day.dayNumber
+                  ? "text-primary border-primary"
+                  : "text-muted-foreground border-transparent hover:text-foreground"
+              }`}
+              onClick={() => setActiveDay(day.dayNumber)}
+              data-testid={`tab-day-${day.dayNumber}`}
+            >
+              Day {day.dayNumber}
+              <span className="ml-1 text-[10px] opacity-70">
+                {format(parseISO(day.date), "M/d")}
+              </span>
+            </button>
+          ))}
+          <button
+            className="p-1 text-muted-foreground hover:text-foreground shrink-0"
+            onClick={() => setActiveDay(Math.min(trip.totalDays, activeDay + 1))}
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Day summary */}
+        {currentItems.length > 0 && (
+          <div className="flex gap-4 px-4 py-2.5 border-b border-border bg-muted/40">
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <MapPin className="w-3.5 h-3.5 text-primary" />
+              {currentItems.length} place{currentItems.length !== 1 ? "s" : ""}
+            </span>
+            {totalDuration > 0 && (
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Clock className="w-3.5 h-3.5" />
+                {Math.floor(totalDuration / 60)}h {totalDuration % 60}m
+              </span>
+            )}
+            {totalCost > 0 && (
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <DollarSign className="w-3.5 h-3.5" />
+                ${totalCost.toFixed(0)}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Itinerary list */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+          {currentItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <MapPin className="w-10 h-10 text-muted-foreground/30 mb-3" />
+              <p className="text-sm font-medium text-foreground">No places for Day {activeDay}</p>
+              <p className="text-xs text-muted-foreground mt-1">Add places from your saved list</p>
+            </div>
+          ) : (
+            currentItems.map((item, idx) => (
+              <div
+                key={item.id}
+                draggable
+                onDragStart={() => handleDragStart(item.id)}
+                onDragOver={(e) => handleDragOver(e, item.id)}
+                onDrop={handleDrop}
+                onDragEnd={() => { setDraggedItem(null); setDragOverItem(null); }}
+                className={`flex items-start gap-2 bg-card border rounded-lg p-3 transition-all cursor-grab active:cursor-grabbing ${
+                  dragOverItem === item.id ? "border-primary bg-primary/5" : "border-border hover:shadow-sm"
+                }`}
+                data-testid={`itinerary-item-${item.id}`}
+              >
+                <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
+                  <GripVertical className="w-4 h-4 text-muted-foreground/50" />
+                  <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </span>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-foreground truncate">{item.place?.name ?? item.customName ?? "Place"}</p>
+                  <p className="text-xs text-muted-foreground truncate mt-0.5">{item.place?.address}</p>
+                  <div className="flex gap-3 mt-1">
+                    {(item.estimatedDuration ?? item.place?.estimatedDuration) && (
+                      <span className="text-xs text-muted-foreground flex items-center gap-0.5">
+                        <Clock className="w-3 h-3" />
+                        {item.estimatedDuration ?? item.place?.estimatedDuration}min
+                      </span>
+                    )}
+                    {(item.estimatedCost ?? item.place?.estimatedCost) && (
+                      <span className="text-xs text-muted-foreground flex items-center gap-0.5">
+                        <DollarSign className="w-3 h-3" />
+                        ${item.estimatedCost ?? item.place?.estimatedCost}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors shrink-0"
+                  onClick={() => handleRemoveItem(item.id)}
+                  data-testid={`button-remove-item-${item.id}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))
+          )}
+
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full mt-2 border-dashed"
+            onClick={() => setShowAddPlace(true)}
+            data-testid="button-add-place"
+          >
+            <Plus className="w-4 h-4 mr-1.5" />
+            Add Place
+          </Button>
+        </div>
+      </div>
+
+      {/* Map */}
+      <div className="flex-1 relative">
+        <MapView
+          itineraryItems={currentItems}
+          routeMode={routeMode}
+          showRoute={currentItems.length >= 2}
+        />
+      </div>
+
+      {/* Add place modal */}
+      {showAddPlace && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-card border border-border rounded-xl shadow-xl w-full max-w-md mx-4 max-h-[80vh] flex flex-col">
+            <div className="flex items-center justify-between p-5 border-b border-border">
+              <h2 className="text-base font-semibold">Add to Day {activeDay}</h2>
+              <button onClick={() => setShowAddPlace(false)} className="text-muted-foreground hover:text-foreground p-1">
+                <Plus className="w-4 h-4 rotate-45" />
+              </button>
+            </div>
+            <div className="overflow-y-auto p-3 space-y-2 flex-1">
+              {savedPlaces.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground text-sm">
+                  No saved places. Search and save places on the Explore page first.
+                </div>
+              ) : (
+                savedPlaces.map((place) => {
+                  const alreadyAdded = addedPlaceIds.has(place.id);
+                  return (
+                    <button
+                      key={place.id}
+                      disabled={alreadyAdded}
+                      className={`w-full text-left flex items-start gap-3 p-3 rounded-lg border transition-all ${
+                        alreadyAdded
+                          ? "border-border opacity-50 cursor-not-allowed bg-muted/30"
+                          : "border-border hover:border-primary hover:bg-primary/5 cursor-pointer"
+                      }`}
+                      onClick={() => !alreadyAdded && handleAddPlace(place)}
+                      data-testid={`button-add-place-${place.id}`}
+                    >
+                      <MapPin className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+                      <div>
+                        <p className="text-sm font-medium text-foreground">{place.name}</p>
+                        <p className="text-xs text-muted-foreground truncate">{place.address}</p>
+                        {alreadyAdded && <p className="text-xs text-primary mt-0.5">Already added</p>}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
