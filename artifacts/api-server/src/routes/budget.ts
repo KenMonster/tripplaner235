@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
-import { db, budgetItemsTable, itineraryItemsTable } from "@workspace/db";
+import { db, budgetItemsTable, itineraryItemsTable, savedPlacesTable } from "@workspace/db";
 import {
   CreateBudgetItemBody,
   CreateBudgetItemParams,
@@ -28,12 +28,16 @@ router.get("/trips/:tripId/budget", async (req, res): Promise<void> => {
     .where(eq(budgetItemsTable.tripId, params.data.tripId));
 
   const itineraryItems = await db
-    .select({ estimatedCost: itineraryItemsTable.estimatedCost })
+    .select({
+      estimatedCost: itineraryItemsTable.estimatedCost,
+      placeEstimatedCost: savedPlacesTable.estimatedCost,
+    })
     .from(itineraryItemsTable)
+    .leftJoin(savedPlacesTable, eq(itineraryItemsTable.savedPlaceId, savedPlacesTable.id))
     .where(eq(itineraryItemsTable.tripId, params.data.tripId));
 
   const totalBudget = budgetItems.reduce((sum, item) => sum + (item.amount ?? 0), 0);
-  const placesCost = itineraryItems.reduce((sum, item) => sum + (item.estimatedCost ?? 0), 0);
+  const placesCost = itineraryItems.reduce((sum, item) => sum + (item.estimatedCost ?? item.placeEstimatedCost ?? 0), 0);
 
   const categoryTotals: Record<string, number> = {};
   for (const item of budgetItems) {
