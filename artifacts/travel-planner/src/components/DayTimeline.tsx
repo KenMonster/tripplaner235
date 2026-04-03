@@ -392,6 +392,7 @@ export default function DayTimeline({ items, selectedItemId, symbol, onItemClick
                 {/* Delete button */}
                 <button
                   className="absolute top-0.5 right-0.5 p-0.5 rounded opacity-0 group-hover:opacity-100 hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-all z-10"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => { e.stopPropagation(); onItemRemove(item.id); }}
                 >
                   <Trash2 className="w-3 h-3" />
