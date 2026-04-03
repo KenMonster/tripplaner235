@@ -1,11 +1,12 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, DollarSign, Clock, MapPin, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2, Link2, ChevronLeft, ChevronRight, Search, X, Loader2 } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, DollarSign, Clock, MapPin, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2, Link2, ChevronLeft, ChevronRight, Search, X, Loader2 } from "lucide-react";
 import { fmtCost } from "@/lib/utils";
 import { getTagIcon } from "@/lib/tag-icons";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
+import DayTimeline from "@/components/DayTimeline";
 import ShareModal from "@/components/ShareModal";
 import {
   useGetTrip,
@@ -13,6 +14,7 @@ import {
   useCreateItineraryItem,
   useDeleteItineraryItem,
   useReorderItineraryItems,
+  useUpdateItineraryItem,
   useCreateSavedPlace,
   getGetTripQueryKey,
   getListSavedPlacesQueryKey,
@@ -158,6 +160,7 @@ export default function TripDetailPage() {
   const createItemMutation = useCreateItineraryItem();
   const deleteItemMutation = useDeleteItineraryItem();
   const reorderMutation = useReorderItineraryItems();
+  const updateItemMutation = useUpdateItineraryItem();
   const createPlaceMutation = useCreateSavedPlace();
   const { data: allTags = [] } = useListTags();
   const setPlaceTagsMutation = useSetPlaceTags();
@@ -435,6 +438,11 @@ export default function TripDetailPage() {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
   }
 
+  async function handleDurationChange(itemId: number, newDuration: number) {
+    await updateItemMutation.mutateAsync({ tripId, itemId, data: { estimatedDuration: newDuration } });
+    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+  }
+
   function handleDragStart(itemId: number) {
     setDraggedItem(itemId);
   }
@@ -685,154 +693,28 @@ export default function TripDetailPage() {
           </div>
         )}
 
-        {/* Itinerary list — timeline layout */}
-        <div className="flex-1 overflow-y-auto px-3 pt-3 pb-2">
-          {currentItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <MapPin className="w-10 h-10 text-muted-foreground/30 mb-3" />
-              <p className="text-sm font-medium text-foreground">Chưa có địa điểm cho Day {activeDay}</p>
-              <p className="text-xs text-muted-foreground mt-1">Double-click bản đồ để thêm nhanh</p>
-            </div>
-          ) : (
-            <>
-              {(() => {
-                // Compute cumulative start times from 8:00 AM
-                let mins = 8 * 60;
-                const startTimes = currentItems.map((item) => {
-                  const h = Math.floor(mins / 60) % 24;
-                  const m = mins % 60;
-                  const label = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-                  mins += item.estimatedDuration ?? item.place?.estimatedDuration ?? 60;
-                  return label;
-                });
+        {/* Day timeline */}
+        <DayTimeline
+          items={currentItems}
+          selectedItemId={selectedItemId}
+          symbol={symbol}
+          onItemClick={handleItemClick}
+          onItemRemove={handleRemoveItem}
+          onDurationChange={handleDurationChange}
+        />
 
-                return currentItems.map((item, idx) => {
-                  const isSelected = selectedItemId === item.id;
-                  const isDragOver = dragOverItem === item.id;
-                  const firstTag = item.place?.tags?.[0];
-                  const accentColor = firstTag?.color ?? "hsl(214 80% 32%)";
-                  const icon = firstTag ? getTagIcon(firstTag) : null;
-                  const isLast = idx === currentItems.length - 1;
-
-                  return (
-                    <div
-                      key={item.id}
-                      ref={(el) => { if (el) itemRefsMap.current.set(item.id, el); else itemRefsMap.current.delete(item.id); }}
-                      className="flex items-stretch gap-0"
-                      data-testid={`itinerary-item-${item.id}`}
-                    >
-                      {/* Time + vertical line column */}
-                      <div className="flex flex-col items-end w-12 shrink-0 select-none">
-                        <span className="text-[11px] font-semibold text-muted-foreground leading-none pt-2.5 pr-1">
-                          {startTimes[idx]}
-                        </span>
-                        {!isLast && (
-                          <div className="flex-1 w-px bg-border/60 mt-1 mr-[3px]" />
-                        )}
-                      </div>
-
-                      {/* Dot */}
-                      <div className="flex flex-col items-center shrink-0 w-4">
-                        <div
-                          className="w-2.5 h-2.5 rounded-full border-2 bg-background mt-2 z-10 shrink-0"
-                          style={{ borderColor: accentColor }}
-                        />
-                        {!isLast && (
-                          <div className="flex-1 w-px bg-border/60 mt-0.5" />
-                        )}
-                      </div>
-
-                      {/* Event card */}
-                      <div
-                        draggable
-                        onDragStart={() => handleDragStart(item.id)}
-                        onDragOver={(e) => handleDragOver(e, item.id)}
-                        onDrop={handleDrop}
-                        onDragEnd={() => { setDraggedItem(null); setDragOverItem(null); }}
-                        onClick={() => handleItemClick(item)}
-                        className={`flex-1 ml-2 mb-2.5 rounded-lg border-l-[3px] bg-card border border-border shadow-sm cursor-pointer transition-all ${
-                          isSelected
-                            ? "ring-2 ring-primary/20 bg-primary/5 shadow-md border-border"
-                            : isDragOver
-                            ? "bg-primary/5 border-primary/40"
-                            : "hover:shadow-md hover:border-border cursor-grab active:cursor-grabbing"
-                        }`}
-                        style={{ borderLeftColor: accentColor }}
-                      >
-                        <div className="flex items-start gap-2 px-2.5 pt-2 pb-2">
-                          <GripVertical className="w-3.5 h-3.5 text-muted-foreground/40 mt-0.5 shrink-0" />
-                          {/* Icon */}
-                          <span className="w-6 h-6 rounded-full flex items-center justify-center text-sm bg-white border border-border shadow-sm shrink-0 mt-0.5"
-                            style={icon ? {} : { background: accentColor }}>
-                            {icon ?? <span className="text-[10px] font-bold text-white">{idx + 1}</span>}
-                          </span>
-                          {/* Content */}
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-foreground leading-snug truncate">{item.place?.name ?? item.customName ?? "Địa điểm"}</p>
-                            {(item.place?.tags?.length ?? 0) > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1">
-                                {item.place!.tags!.map((tag) => (
-                                  <span
-                                    key={tag.id}
-                                    style={{ background: tag.color + "22", color: tag.color, borderColor: tag.color + "55" }}
-                                    className="text-[10px] font-medium px-1.5 py-px rounded-full border leading-tight"
-                                  >
-                                    {tag.name}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                            <div className="flex flex-wrap gap-2.5 mt-1">
-                              {(item.estimatedDuration ?? item.place?.estimatedDuration) != null && (
-                                <span className="text-[11px] text-muted-foreground flex items-center gap-0.5">
-                                  <Clock className="w-3 h-3" />
-                                  {item.estimatedDuration ?? item.place?.estimatedDuration}min
-                                </span>
-                              )}
-                              {(item.estimatedCost ?? item.place?.estimatedCost) != null && (
-                                <span className="text-[11px] text-muted-foreground font-medium">
-                                  {fmtCost(item.estimatedCost ?? item.place?.estimatedCost, symbol)}
-                                </span>
-                              )}
-                            </div>
-                            {isSelected && item.place?.latitude && (
-                              <p className="text-[10px] text-primary mt-1 flex items-center gap-0.5 font-medium">
-                                <MapPin className="w-3 h-3" />
-                                Đang xem trên bản đồ
-                              </p>
-                            )}
-                          </div>
-                          {/* Delete */}
-                          <button
-                            className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors shrink-0"
-                            onClick={(e) => { e.stopPropagation(); handleRemoveItem(item.id); }}
-                            data-testid={`button-remove-item-${item.id}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                });
-              })()}
-
-              <div className="flex items-center gap-0 mt-1">
-                <div className="w-12 shrink-0" />
-                <div className="w-4 shrink-0" />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex-1 ml-2 border-dashed"
-                  onClick={() => setShowAddPlace(true)}
-                  data-testid="button-add-place"
-                >
-                  <Plus className="w-4 h-4 mr-1.5" />
-                  Thêm từ danh sách đã lưu
-                </Button>
-              </div>
-            </>
-          )}
+        {/* Add place button */}
+        <div className="px-3 pb-3 pt-1 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full border-dashed"
+            onClick={() => setShowAddPlace(true)}
+            data-testid="button-add-place"
+          >
+            <Plus className="w-4 h-4 mr-1.5" />
+            Thêm địa điểm
+          </Button>
         </div>
       </div>
 
