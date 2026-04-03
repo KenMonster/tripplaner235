@@ -302,38 +302,21 @@ export default function BudgetPage() {
 
           <div className="bg-card border border-border rounded-xl p-4">
             <div className="flex items-center gap-1.5 mb-1">
-              <Calendar className="w-3.5 h-3.5 text-primary" />
-              <p className="text-muted-foreground text-xs font-medium">TB/ngày</p>
+              <TrendingUp className="w-3.5 h-3.5 text-primary" />
+              <p className="text-muted-foreground text-xs font-medium">Chi phí cố định</p>
             </div>
-            <p className="text-lg font-bold text-foreground leading-tight break-all">{fmtCost(avgPerDay, symbol)}</p>
-            <p className="text-muted-foreground text-xs mt-1">bình quân mỗi ngày</p>
+            <p className="text-lg font-bold text-foreground leading-tight break-all">{fmtCost(fixedCostTotal, symbol)}</p>
+            <p className="text-muted-foreground text-xs mt-1">tổng chi phí cố định</p>
           </div>
 
-          {totalDurationMins > 0 ? (
-            <div className="bg-card border border-border rounded-xl p-4">
-              <div className="flex items-center gap-1.5 mb-1">
-                <Clock className="w-3.5 h-3.5 text-primary" />
-                <p className="text-muted-foreground text-xs font-medium">Thời gian</p>
-              </div>
-              <p className="text-2xl font-bold text-foreground">
-                {totalDurationMins >= 60 ? `${Math.round(totalDurationMins / 60)}h` : `${totalDurationMins}m`}
-              </p>
-              <p className="text-muted-foreground text-xs mt-1">tổng ước tính</p>
+          <div className="bg-card border border-border rounded-xl p-4">
+            <div className="flex items-center gap-1.5 mb-1">
+              <Calendar className="w-3.5 h-3.5 text-primary" />
+              <p className="text-muted-foreground text-xs font-medium">Chi phí theo ngày</p>
             </div>
-          ) : (
-            <div className="bg-card border border-border rounded-xl p-4">
-              <div className="flex items-center gap-1.5 mb-1">
-                <TrendingUp className="w-3.5 h-3.5 text-primary" />
-                <p className="text-muted-foreground text-xs font-medium">Ngày tốn nhất</p>
-              </div>
-              <p className="text-lg font-bold text-foreground leading-tight break-all">
-                {peakDay?.total > 0 ? fmtCost(peakDay.total, symbol) : "—"}
-              </p>
-              <p className="text-muted-foreground text-xs mt-1">
-                {peakDay?.total > 0 ? `Ngày ${peakDay.dayNumber}` : "chưa có dữ liệu"}
-              </p>
-            </div>
-          )}
+            <p className="text-lg font-bold text-foreground leading-tight break-all">{fmtCost(itineraryCost, symbol)}</p>
+            <p className="text-muted-foreground text-xs mt-1">tổng chi phí địa điểm</p>
+          </div>
         </div>
 
         {/* Per-day breakdown with tag-colored stacked bars */}
