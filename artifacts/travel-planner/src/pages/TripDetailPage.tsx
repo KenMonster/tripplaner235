@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { fmtCost } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
@@ -335,14 +335,23 @@ export default function TripDetailPage() {
       <div className={`flex flex-col bg-sidebar border-r border-sidebar-border shadow-sm z-10 overflow-hidden transition-all duration-300 ease-in-out ${sidebarOpen ? "w-[400px] min-w-[400px]" : "w-0 min-w-0"}`}>
         {/* Header */}
         <div className="p-4 border-b border-border">
-          <button
-            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-3 transition-colors"
-            onClick={() => setLocation("/trips")}
-            data-testid="button-back-trips"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            My Trips
-          </button>
+          <div className="flex items-start justify-between gap-2 mb-3">
+            <button
+              className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+              onClick={() => setLocation("/trips")}
+              data-testid="button-back-trips"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              My Trips
+            </button>
+            <button
+              onClick={() => setSidebarOpen(false)}
+              className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
+              title="Thu gọn"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          </div>
           <h1 className="text-lg font-bold text-foreground">{trip.name}</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             {format(parseISO(trip.startDate), "MMM d")} — {format(parseISO(trip.endDate), "MMM d, yyyy")} · {trip.totalDays} days
@@ -569,14 +578,16 @@ export default function TripDetailPage() {
 
       {/* Map */}
       <div className="flex-1 relative">
-        {/* Sidebar toggle button */}
-        <button
-          onClick={() => setSidebarOpen((o) => !o)}
-          className="absolute left-2 top-1/2 -translate-y-1/2 z-20 bg-card border border-border shadow-md rounded-full w-7 h-7 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
-          title={sidebarOpen ? "Thu gọn" : "Mở rộng"}
-        >
-          {sidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-        </button>
+        {/* Open sidebar button — only shown when collapsed */}
+        {!sidebarOpen && (
+          <button
+            onClick={() => setSidebarOpen(true)}
+            className="absolute top-3 left-3 z-20 bg-card border border-border shadow-md rounded-md p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+            title="Mở rộng"
+          >
+            <PanelLeftOpen className="w-4 h-4" />
+          </button>
+        )}
 
         <MapView
           onMapReady={(map) => { mapRef.current = map; setMapReady(true); }}
