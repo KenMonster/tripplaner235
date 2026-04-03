@@ -53,7 +53,7 @@ const budgetSchema = z.object({
   category: z.enum(["transportation", "accommodation", "food", "attractions", "shopping", "miscellaneous"]),
   description: z.string().min(1, "Vui lòng nhập mô tả"),
   amount: z.coerce.number().positive("Số tiền phải lớn hơn 0"),
-  dayNumber: z.coerce.number().int().positive().optional().or(z.literal("")),
+  dayNumber: z.string().optional(),
 });
 
 type BudgetFormData = z.infer<typeof budgetSchema>;
@@ -118,6 +118,11 @@ export default function BudgetPage() {
     defaultValues: { category: "transportation", description: "", amount: "" as unknown as number, dayNumber: "" },
   });
 
+  function openForm() {
+    form.reset({ category: "transportation", description: "", amount: "" as unknown as number, dayNumber: "" });
+    setShowForm(true);
+  }
+
   async function onSubmit(data: BudgetFormData) {
     await createMutation.mutateAsync({
       tripId,
@@ -125,7 +130,7 @@ export default function BudgetPage() {
         category: data.category,
         description: data.description,
         amount: Number(data.amount),
-        dayNumber: data.dayNumber !== "" ? Number(data.dayNumber) : null,
+        dayNumber: data.dayNumber && data.dayNumber !== "" && data.dayNumber !== "all" ? Number(data.dayNumber) : null,
       },
     });
     queryClient.invalidateQueries({ queryKey: getGetTripBudgetQueryKey(tripId) });
@@ -164,7 +169,6 @@ export default function BudgetPage() {
     [allItineraryItems]
   );
 
-  // Build per-day data with tag segments
   const perDayData = useMemo(() => {
     if (!trip?.days) return [];
     const budgetDailyMap: Record<number, number> = {};
@@ -174,7 +178,6 @@ export default function BudgetPage() {
 
     return trip.days.map((day) => {
       const tagMap = new Map<number, { tag: TagInfo; amount: number }>();
-
       for (const item of day.items) {
         const cost = getItemCost(item);
         if (cost === 0) continue;
@@ -187,14 +190,11 @@ export default function BudgetPage() {
           tagMap.set(tag.id, { tag, amount: cost });
         }
       }
-
       const fixedCostDay = budgetDailyMap[day.dayNumber] ?? 0;
       if (fixedCostDay > 0) {
         tagMap.set(FIXED_TAG.id, { tag: FIXED_TAG, amount: fixedCostDay });
       }
-
       const dayTotal = Array.from(tagMap.values()).reduce((s, e) => s + e.amount, 0);
-
       const segments: DaySegment[] = Array.from(tagMap.values())
         .sort((a, b) => b.amount - a.amount)
         .map((e) => ({
@@ -202,21 +202,16 @@ export default function BudgetPage() {
           amount: e.amount,
           pct: dayTotal > 0 ? (e.amount / dayTotal) * 100 : 0,
         }));
-
-      return {
-        dayNumber: day.dayNumber,
-        date: day.date,
-        total: dayTotal,
-        placesCount: day.items.length,
-        segments,
-      };
+      return { dayNumber: day.dayNumber, date: day.date, total: dayTotal, placesCount: day.items.length, segments };
     });
   }, [trip, budget]);
 
   const maxDayCost = Math.max(...perDayData.map((d) => d.total), 1);
-  const peakDay = perDayData.reduce((best, d) => (d.total > best.total ? d : best), perDayData[0] ?? { total: 0, dayNumber: 0 });
+  const peakDay = perDayData.reduce(
+    (best, d) => (d.total > best.total ? d : best),
+    perDayData[0] ?? { total: 0, dayNumber: 0 }
+  );
 
-  // Per-tag totals (across all days)
   const perTagData = useMemo(() => {
     const tagMap = new Map<number, { id: number; name: string; color: string; total: number; count: number }>();
     let noTagTotal = 0;
@@ -251,10 +246,7 @@ export default function BudgetPage() {
   const placesByDay = useMemo(() => {
     if (!trip?.days) return [];
     return trip.days
-      .map((day) => ({
-        ...day,
-        items: day.items.filter((item) => getItemCost(item) > 0),
-      }))
+      .map((day) => ({ ...day, items: day.items.filter((item) => getItemCost(item) > 0) }))
       .filter((day) => day.items.length > 0);
   }, [trip]);
 
@@ -283,10 +275,7 @@ export default function BudgetPage() {
                 </p>
               )}
             </div>
-            <Button
-              onClick={() => { setShowForm(true); setShowBudgetItems(true); }}
-              data-testid="button-add-budget-item"
-            >
+            <Button onClick={openForm} data-testid="button-add-budget-item">
               <Plus className="w-4 h-4 mr-2" />
               Khoản chi cố định
             </Button>
@@ -298,9 +287,7 @@ export default function BudgetPage() {
           <div className="bg-primary text-primary-foreground rounded-xl p-4 col-span-2 sm:col-span-1">
             <p className="text-primary-foreground/70 text-xs font-medium mb-1">Tổng dự kiến</p>
             <p className="text-lg font-bold leading-tight break-all">{fmtCost(grandTotal, symbol)}</p>
-            <p className="text-primary-foreground/60 text-[11px] mt-1 leading-snug">
-              cho cả chuyến đi
-            </p>
+            <p className="text-primary-foreground/60 text-[11px] mt-1 leading-snug">cho cả chuyến đi</p>
           </div>
 
           <div className="bg-card border border-border rounded-xl p-4">
@@ -348,7 +335,7 @@ export default function BudgetPage() {
           )}
         </div>
 
-        {/* Per-day breakdown with tag-colored bars */}
+        {/* Per-day breakdown with tag-colored stacked bars */}
         {perDayData.length > 0 && (
           <div className="bg-card border border-border rounded-xl p-5">
             <div className="flex items-center gap-2 mb-4">
@@ -380,12 +367,10 @@ export default function BudgetPage() {
                       <span className="text-sm font-semibold text-foreground">{fmtCost(day.total, symbol)}</span>
                     </div>
 
-                    {/* Stacked tag bar */}
                     <div
                       className="w-full h-4 bg-muted rounded-full overflow-hidden flex"
                       onMouseLeave={() => setHoveredSeg(null)}
                     >
-                      {/* Colored portion scaled to maxDay */}
                       <div
                         className="h-full flex shrink-0 rounded-full overflow-hidden"
                         style={{ width: `${barWidthPct}%` }}
@@ -401,7 +386,12 @@ export default function BudgetPage() {
                                 width: `${seg.pct}%`,
                                 backgroundColor: isOtherHovered ? "#d1d5db" : seg.tag.color,
                                 opacity: isOtherHovered ? 0.5 : 1,
-                                borderRadius: idx === 0 ? "9999px 0 0 9999px" : idx === day.segments.length - 1 ? "0 9999px 9999px 0" : "0",
+                                borderRadius:
+                                  idx === 0
+                                    ? "9999px 0 0 9999px"
+                                    : idx === day.segments.length - 1
+                                    ? "0 9999px 9999px 0"
+                                    : "0",
                               }}
                               onMouseEnter={() => setHoveredSeg({ dayNumber: day.dayNumber, tagId: seg.tag.id })}
                             />
@@ -410,11 +400,13 @@ export default function BudgetPage() {
                       </div>
                     </div>
 
-                    {/* Hover info or default legend */}
                     <div className="mt-1.5 min-h-[18px]">
                       {hoveredSegData ? (
                         <span className="flex items-center gap-1.5 text-xs font-medium">
-                          <span className="w-2 h-2 rounded-full inline-block shrink-0" style={{ backgroundColor: hoveredSegData.tag.color }} />
+                          <span
+                            className="w-2 h-2 rounded-full inline-block shrink-0"
+                            style={{ backgroundColor: hoveredSegData.tag.color }}
+                          />
                           <span className="text-foreground">{hoveredSegData.tag.name}</span>
                           <span className="text-muted-foreground">·</span>
                           <span className="text-foreground">{fmtCost(hoveredSegData.amount, symbol)}</span>
@@ -426,7 +418,10 @@ export default function BudgetPage() {
                         <div className="flex gap-2 flex-wrap">
                           {day.segments.map((seg) => (
                             <span key={seg.tag.id} className="flex items-center gap-1 text-xs text-muted-foreground">
-                              <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ backgroundColor: seg.tag.color }} />
+                              <span
+                                className="w-1.5 h-1.5 rounded-full inline-block"
+                                style={{ backgroundColor: seg.tag.color }}
+                              />
                               {seg.tag.name}
                             </span>
                           ))}
@@ -478,7 +473,7 @@ export default function BudgetPage() {
           </div>
         )}
 
-        {/* Places with prices - grouped by day */}
+        {/* Places with prices */}
         <div className="bg-card border border-border rounded-xl overflow-hidden">
           <div className="flex items-center gap-2 p-5 border-b border-border">
             <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -514,7 +509,10 @@ export default function BudgetPage() {
                     const place = item.place as SavedPlace & { tags?: TagInfo[] };
                     const cost = getItemCost(item);
                     return (
-                      <div key={item.id} className="flex items-center justify-between px-5 py-3 hover:bg-muted/20 transition-colors">
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between px-5 py-3 hover:bg-muted/20 transition-colors"
+                      >
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-xs font-semibold text-primary shrink-0">
                             {item.position}
@@ -567,97 +565,34 @@ export default function BudgetPage() {
                 </span>
               )}
             </div>
-            {showBudgetItems ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+            {showBudgetItems ? (
+              <ChevronUp className="w-4 h-4 text-muted-foreground" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-muted-foreground" />
+            )}
           </button>
 
           {showBudgetItems && (
             <div className="border-t border-border">
-              {/* Hint */}
               <div className="flex items-start gap-2 px-5 py-3 bg-muted/30 border-b border-border">
                 <Info className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" />
                 <p className="text-xs text-muted-foreground">
-                  Dùng để thêm những khoản chi cố định như <span className="font-medium text-foreground">vé máy bay, phí thuê xe, khách sạn</span>... không gắn với địa điểm cụ thể trong lịch trình.
+                  Dùng để thêm những khoản chi cố định như{" "}
+                  <span className="font-medium text-foreground">vé máy bay, phí thuê xe, khách sạn</span>
+                  ... không gắn với địa điểm cụ thể trong lịch trình.
                 </p>
               </div>
 
-              {/* Form */}
-              {showForm ? (
-                <div className="p-5 border-b border-border">
-                  <div className="flex items-center justify-between mb-4">
-                    <span className="text-sm font-semibold">Thêm khoản chi cố định</span>
-                    <button onClick={() => setShowForm(false)} className="text-muted-foreground hover:text-foreground p-1">
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <Form {...form}>
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
-                      <div className="grid grid-cols-2 gap-3">
-                        <FormField control={form.control} name="category" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Danh mục</FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value}>
-                              <FormControl>
-                                <SelectTrigger data-testid="select-budget-category">
-                                  <SelectValue placeholder="Chọn danh mục" />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                {CATEGORIES.map((c) => (
-                                  <SelectItem key={c} value={c}>{categoryLabels[c]}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <FormField control={form.control} name="amount" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Số tiền ({symbol})</FormLabel>
-                            <FormControl><Input type="number" step="1" placeholder="0" {...field} data-testid="input-budget-amount" /></FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                      </div>
-                      <FormField control={form.control} name="description" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Mô tả</FormLabel>
-                          <FormControl><Input placeholder="Vé máy bay, thuê xe, phí khách sạn..." {...field} data-testid="input-budget-description" /></FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )} />
-                      <FormField control={form.control} name="dayNumber" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Ngày (tuỳ chọn)</FormLabel>
-                          <FormControl>
-                            <Input type="number" min={1} max={trip?.totalDays}
-                              placeholder={`1–${trip?.totalDays ?? "?"}, để trống nếu áp dụng cả chuyến`}
-                              {...field} data-testid="input-budget-day" />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )} />
-                      <div className="flex gap-3 pt-1">
-                        <Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => setShowForm(false)}>Huỷ</Button>
-                        <Button type="submit" size="sm" className="flex-1" disabled={createMutation.isPending} data-testid="button-submit-budget-item">
-                          {createMutation.isPending ? "Đang thêm..." : "Thêm"}
-                        </Button>
-                      </div>
-                    </form>
-                  </Form>
-                </div>
-              ) : (
-                <div className="px-5 py-3 border-b border-border">
-                  <button
-                    className="flex items-center gap-2 text-sm text-primary hover:text-primary/80 font-medium transition-colors"
-                    onClick={() => setShowForm(true)}
-                  >
-                    <Plus className="w-4 h-4" />
-                    Thêm khoản chi cố định
-                  </button>
-                </div>
-              )}
+              <div className="px-5 py-3 border-b border-border">
+                <button
+                  className="flex items-center gap-2 text-sm text-primary hover:text-primary/80 font-medium transition-colors"
+                  onClick={openForm}
+                >
+                  <Plus className="w-4 h-4" />
+                  Thêm khoản chi cố định
+                </button>
+              </div>
 
-              {/* Items list */}
               {budgetItems.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 text-center">
                   <DollarSign className="w-7 h-7 text-muted-foreground/30 mb-2" />
@@ -666,14 +601,24 @@ export default function BudgetPage() {
               ) : (
                 <div className="divide-y divide-border">
                   {budgetItems.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between px-5 py-3 hover:bg-muted/20 transition-colors" data-testid={`budget-item-${item.id}`}>
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between px-5 py-3 hover:bg-muted/20 transition-colors"
+                      data-testid={`budget-item-${item.id}`}
+                    >
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${categoryColors[item.category as BudgetCategory] ?? "bg-muted text-muted-foreground"}`}>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${
+                            categoryColors[item.category as BudgetCategory] ?? "bg-muted text-muted-foreground"
+                          }`}
+                        >
                           {categoryLabels[item.category as BudgetCategory] ?? item.category}
                         </span>
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-foreground truncate">{item.description}</p>
-                          {item.dayNumber && <p className="text-xs text-muted-foreground">Ngày {item.dayNumber}</p>}
+                          {item.dayNumber && (
+                            <p className="text-xs text-muted-foreground">Ngày {item.dayNumber}</p>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
@@ -695,6 +640,141 @@ export default function BudgetPage() {
         </div>
 
       </div>
+
+      {/* Add fixed cost — popup modal */}
+      {showForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setShowForm(false); }}
+        >
+          <div className="bg-background rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+              <h2 className="text-base font-semibold text-foreground">Thêm khoản chi cố định</h2>
+              <button
+                onClick={() => setShowForm(false)}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-6 py-5">
+              <Form {...form}>
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3">
+                    <FormField
+                      control={form.control}
+                      name="category"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-sm">Danh mục</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-budget-category">
+                                <SelectValue placeholder="Chọn danh mục" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {CATEGORIES.map((c) => (
+                                <SelectItem key={c} value={c}>{categoryLabels[c]}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="amount"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-sm">Số tiền ({symbol})</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              step="1"
+                              placeholder="0"
+                              {...field}
+                              data-testid="input-budget-amount"
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+
+                  <FormField
+                    control={form.control}
+                    name="description"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-sm">Tên khoản chi</FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder="Vé máy bay, thuê xe, phí khách sạn..."
+                            {...field}
+                            data-testid="input-budget-description"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="dayNumber"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-sm">Ngày chi (tuỳ chọn)</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || "all"}>
+                          <FormControl>
+                            <SelectTrigger data-testid="select-budget-day">
+                              <SelectValue placeholder="Áp dụng cho cả chuyến đi" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="all">Áp dụng cho cả chuyến đi</SelectItem>
+                            {trip?.days?.map((day) => (
+                              <SelectItem key={day.dayNumber} value={String(day.dayNumber)}>
+                                Ngày {day.dayNumber} — {format(parseISO(day.date), "dd/MM")}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <div className="flex gap-3 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() => setShowForm(false)}
+                    >
+                      Huỷ
+                    </Button>
+                    <Button
+                      type="submit"
+                      className="flex-1"
+                      disabled={createMutation.isPending}
+                      data-testid="button-submit-budget-item"
+                    >
+                      {createMutation.isPending ? "Đang thêm..." : "Thêm"}
+                    </Button>
+                  </div>
+                </form>
+              </Form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
