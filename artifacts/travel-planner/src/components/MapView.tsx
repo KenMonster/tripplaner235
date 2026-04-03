@@ -271,7 +271,20 @@ export default function MapView({
     for (let i = 0; i < placesWithCoords.length - 1; i++) {
       const a = placesWithCoords[i].place!;
       const b = placesWithCoords[i + 1].place!;
-      allSegments.push(bezierLine([a.longitude, a.latitude], [b.longitude, b.latitude]));
+      const pts = bezierLine([a.longitude, a.latitude], [b.longitude, b.latitude]);
+      allSegments.push(pts);
+
+      const transportIcon = placesWithCoords[i + 1].transportMode?.icon;
+      if (transportIcon) {
+        const midPt = pts[Math.floor(pts.length / 2)];
+        const el = document.createElement("div");
+        el.className = "transport-midpoint-marker";
+        el.textContent = transportIcon;
+        const marker = new mapboxgl.Marker({ element: el, anchor: "center" })
+          .setLngLat(midPt)
+          .addTo(map);
+        routeMarkersRef.current.push(marker);
+      }
     }
 
     map.addSource("route", {
@@ -293,9 +306,9 @@ export default function MapView({
       layout: { "line-join": "round", "line-cap": "round" },
       paint: {
         "line-color": "hsl(214, 80%, 32%)",
-        "line-width": 3,
-        "line-opacity": 0.8,
-        "line-dasharray": [1, 0],
+        "line-width": 1.5,
+        "line-opacity": 0.7,
+        "line-dasharray": [4, 3],
       },
     });
   }, [mapLoaded, itineraryItems, showRoute, clearRouteMarkers]);

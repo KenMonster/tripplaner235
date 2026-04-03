@@ -85,6 +85,14 @@ export interface Trip {
   createdAt: string;
 }
 
+export interface TransportMode {
+  id: number;
+  name: string;
+  icon: string;
+  color: string;
+  createdAt: string;
+}
+
 export interface ItineraryItem {
   id: number;
   tripId: number;
@@ -95,6 +103,9 @@ export interface ItineraryItem {
   note?: string | null;
   estimatedDuration?: number | null;
   estimatedCost?: number | null;
+  startMinutes?: number | null;
+  transportModeId?: number | null;
+  transportMode?: { id: number; name: string; icon: string; color: string } | null;
   place?: SavedPlace | null;
 }
 
@@ -134,6 +145,8 @@ export interface CreateItineraryItemBody {
   note?: string | null;
   estimatedDuration?: number | null;
   estimatedCost?: number | null;
+  startMinutes?: number | null;
+  transportModeId?: number | null;
 }
 
 export interface UpdateItineraryItemBody {
@@ -141,6 +154,20 @@ export interface UpdateItineraryItemBody {
   estimatedDuration?: number | null;
   estimatedCost?: number | null;
   dayNumber?: number | null;
+  startMinutes?: number | null;
+  transportModeId?: number | null;
+}
+
+export interface CreateTransportModeBody {
+  name: string;
+  icon: string;
+  color: string;
+}
+
+export interface UpdateTransportModeBody {
+  name?: string;
+  icon?: string;
+  color?: string;
 }
 
 export interface ReorderItineraryItemsBody {

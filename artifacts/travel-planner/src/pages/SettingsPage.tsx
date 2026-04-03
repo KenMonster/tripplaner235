@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useUser, useClerk } from "@clerk/react";
 import { useLocation } from "wouter";
-import { Settings, LogOut, User, DollarSign, ChevronLeft, Check, Tag, Plus, Pencil, Trash2, X } from "lucide-react";
+import { Settings, LogOut, User, DollarSign, ChevronLeft, Check, Tag, Plus, Pencil, Trash2, X, Car } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCurrency, CURRENCIES, type Currency } from "@/context/CurrencyContext";
 import {
@@ -9,6 +9,10 @@ import {
   useCreateTag,
   useUpdateTag,
   useDeleteTag,
+  useListTransportModes,
+  useCreateTransportMode,
+  useUpdateTransportMode,
+  useDeleteTransportMode,
 } from "@workspace/api-client-react";
 import { SUGGESTED_ICONS, getTagIcon } from "@/lib/tag-icons";
 
@@ -17,6 +21,8 @@ const TAG_COLORS = [
   "#22c55e", "#14b8a6", "#3b82f6", "#6366f1",
   "#a855f7", "#ec4899", "#64748b", "#0ea5e9",
 ];
+
+const TRANSPORT_ICONS = ["🚶", "🏍️", "🚗", "🚕", "🚌", "🚂", "🚢", "✈️", "🛺", "🚁", "🚲", "🛵", "⛵", "🚤", "🚃", "🚞"];
 
 export default function SettingsPage() {
   const { user, isLoaded } = useUser();
@@ -38,6 +44,45 @@ export default function SettingsPage() {
   const [editIcon, setEditIcon] = useState("");
   const [showNewIconPicker, setShowNewIconPicker] = useState(false);
   const [showEditIconPicker, setShowEditIconPicker] = useState(false);
+
+  const { data: transportModes = [] } = useListTransportModes();
+  const createTransportModeMutation = useCreateTransportMode();
+  const updateTransportModeMutation = useUpdateTransportMode();
+  const deleteTransportModeMutation = useDeleteTransportMode();
+
+  const [newModeName, setNewModeName] = useState("");
+  const [newModeIcon, setNewModeIcon] = useState("🚗");
+  const [showNewModeIconPicker, setShowNewModeIconPicker] = useState(false);
+  const [editingModeId, setEditingModeId] = useState<number | null>(null);
+  const [editModeName, setEditModeName] = useState("");
+  const [editModeIcon, setEditModeIcon] = useState("");
+  const [showEditModeIconPicker, setShowEditModeIconPicker] = useState(false);
+
+  async function handleCreateTransportMode() {
+    if (!newModeName.trim()) return;
+    await createTransportModeMutation.mutateAsync({ name: newModeName.trim(), icon: newModeIcon, color: "#6366f1" });
+    setNewModeName("");
+    setNewModeIcon("🚗");
+    setShowNewModeIconPicker(false);
+  }
+
+  function startEditMode(mode: { id: number; name: string; icon: string }) {
+    setEditingModeId(mode.id);
+    setEditModeName(mode.name);
+    setEditModeIcon(mode.icon);
+    setShowEditModeIconPicker(false);
+  }
+
+  async function handleUpdateTransportMode() {
+    if (!editingModeId || !editModeName.trim()) return;
+    await updateTransportModeMutation.mutateAsync({ id: editingModeId, body: { name: editModeName.trim(), icon: editModeIcon } });
+    setEditingModeId(null);
+  }
+
+  async function handleDeleteTransportMode(id: number) {
+    await deleteTransportModeMutation.mutateAsync(id);
+    if (editingModeId === id) setEditingModeId(null);
+  }
 
   async function handleLogout() {
     await signOut();
@@ -331,6 +376,128 @@ export default function SettingsPage() {
                     <span>{newTagIcon || getTagIcon({ name: newTagName, icon: null })}</span>
                     {newTagName.trim()}
                   </span>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Transport Modes management */}
+        <section className="mb-6">
+          <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 px-1 flex items-center gap-1.5">
+            <Car className="w-3.5 h-3.5" />
+            Phương tiện di chuyển
+          </h2>
+          <div className="bg-card border border-border rounded-xl overflow-hidden">
+            {transportModes.length > 0 && (
+              <div className="divide-y divide-border">
+                {transportModes.map((mode) => (
+                  <div key={mode.id} className="px-4 py-3">
+                    {editingModeId === mode.id ? (
+                      <div className="space-y-2.5">
+                        <div className="flex gap-2">
+                          <span className="text-xl w-9 h-9 flex items-center justify-center bg-muted rounded-md shrink-0">{editModeIcon}</span>
+                          <input
+                            type="text"
+                            value={editModeName}
+                            onChange={(e) => setEditModeName(e.target.value)}
+                            onKeyDown={(e) => e.key === "Enter" && handleUpdateTransportMode()}
+                            className="flex-1 text-sm border border-border rounded-md px-3 py-1.5 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                            autoFocus
+                          />
+                        </div>
+                        <div>
+                          <button
+                            onClick={() => setShowEditModeIconPicker((v) => !v)}
+                            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                          >
+                            <span>Chọn icon {showEditModeIconPicker ? "▲" : "▼"}</span>
+                          </button>
+                          {showEditModeIconPicker && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {TRANSPORT_ICONS.map((emoji) => (
+                                <button
+                                  key={emoji}
+                                  onClick={() => { setEditModeIcon(emoji); setShowEditModeIconPicker(false); }}
+                                  className={`text-lg w-8 h-8 flex items-center justify-center rounded hover:bg-muted transition-colors ${editModeIcon === emoji ? "bg-primary/10 ring-1 ring-primary" : ""}`}
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex gap-2">
+                          <Button size="sm" onClick={handleUpdateTransportMode} disabled={updateTransportModeMutation.isPending} className="text-xs h-7 px-3">
+                            Lưu
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setEditingModeId(null)} className="text-xs h-7 px-3">
+                            Huỷ
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-3">
+                        <span className="text-xl shrink-0">{mode.icon}</span>
+                        <span className="text-sm text-foreground flex-1">{mode.name}</span>
+                        <div className="ml-auto flex items-center gap-1">
+                          <button
+                            onClick={() => startEditMode(mode)}
+                            className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteTransportMode(mode.id)}
+                            disabled={deleteTransportModeMutation.isPending}
+                            className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="px-4 py-3 border-t border-border bg-muted/30">
+              <p className="text-xs font-medium text-muted-foreground mb-2">Thêm phương tiện mới</p>
+              <div className="flex gap-2 mb-2">
+                <button
+                  onClick={() => setShowNewModeIconPicker((v) => !v)}
+                  className="w-9 h-9 text-xl flex items-center justify-center bg-background border border-border rounded-md hover:bg-muted transition-colors shrink-0"
+                >
+                  {newModeIcon}
+                </button>
+                <input
+                  type="text"
+                  placeholder="Tên phương tiện..."
+                  value={newModeName}
+                  onChange={(e) => setNewModeName(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleCreateTransportMode()}
+                  className="flex-1 text-sm border border-border rounded-md px-3 py-1.5 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+                <button
+                  onClick={handleCreateTransportMode}
+                  disabled={!newModeName.trim() || createTransportModeMutation.isPending}
+                  className="px-3 py-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Thêm
+                </button>
+              </div>
+              {showNewModeIconPicker && (
+                <div className="flex flex-wrap gap-1">
+                  {TRANSPORT_ICONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      onClick={() => { setNewModeIcon(emoji); setShowNewModeIconPicker(false); }}
+                      className={`text-lg w-8 h-8 flex items-center justify-center rounded hover:bg-muted transition-colors ${newModeIcon === emoji ? "bg-primary/10 ring-1 ring-primary" : ""}`}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>

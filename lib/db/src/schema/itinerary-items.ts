@@ -3,6 +3,7 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { tripsTable } from "./trips";
 import { savedPlacesTable } from "./saved-places";
+import { transportModesTable } from "./transport-modes";
 
 export const itineraryItemsTable = pgTable("itinerary_items", {
   id: serial("id").primaryKey(),
@@ -15,6 +16,7 @@ export const itineraryItemsTable = pgTable("itinerary_items", {
   estimatedDuration: integer("estimated_duration"),
   estimatedCost: real("estimated_cost"),
   startMinutes: integer("start_minutes"),
+  transportModeId: integer("transport_mode_id").references(() => transportModesTable.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

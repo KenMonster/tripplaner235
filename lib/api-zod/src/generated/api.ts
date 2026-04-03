@@ -26,6 +26,36 @@ export const TagItem = zod.object({
 });
 
 /**
+ * @summary Transport mode object
+ */
+export const TransportModeItem = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  icon: zod.string(),
+  color: zod.string(),
+  createdAt: zod.coerce.date(),
+});
+
+export const ListTransportModesResponse = zod.array(TransportModeItem);
+
+export const CreateTransportModeBody = zod.object({
+  name: zod.string().min(1),
+  icon: zod.string().min(1),
+  color: zod.string().min(1),
+});
+export const CreateTransportModeResponse = TransportModeItem;
+
+export const UpdateTransportModeParams = zod.object({ id: zod.coerce.number() });
+export const UpdateTransportModeBody = zod.object({
+  name: zod.string().min(1).optional(),
+  icon: zod.string().min(1).optional(),
+  color: zod.string().min(1).optional(),
+});
+export const UpdateTransportModeResponse = TransportModeItem;
+
+export const DeleteTransportModeParams = zod.object({ id: zod.coerce.number() });
+
+/**
  * @summary List all tags
  */
 export const ListTagsResponse = zod.array(TagItem);
@@ -233,6 +263,13 @@ export const GetTripResponse = zod.object({
           estimatedDuration: zod.number().nullish(),
           estimatedCost: zod.number().nullish(),
           startMinutes: zod.number().nullish(),
+          transportModeId: zod.number().nullish(),
+          transportMode: zod.object({
+            id: zod.number(),
+            name: zod.string(),
+            icon: zod.string(),
+            color: zod.string(),
+          }).nullish(),
           place: zod
             .object({
               id: zod.number(),
@@ -312,6 +349,8 @@ export const ListItineraryItemsResponseItem = zod.object({
   estimatedDuration: zod.number().nullish(),
   estimatedCost: zod.number().nullish(),
   startMinutes: zod.number().nullish(),
+  transportModeId: zod.number().nullish(),
+  transportMode: zod.object({ id: zod.number(), name: zod.string(), icon: zod.string(), color: zod.string() }).nullish(),
   place: zod
     .object({
       id: zod.number(),
@@ -377,6 +416,9 @@ export const ReorderItineraryItemsResponseItem = zod.object({
   note: zod.string().nullish(),
   estimatedDuration: zod.number().nullish(),
   estimatedCost: zod.number().nullish(),
+  startMinutes: zod.number().nullish(),
+  transportModeId: zod.number().nullish(),
+  transportMode: zod.object({ id: zod.number(), name: zod.string(), icon: zod.string(), color: zod.string() }).nullish(),
   place: zod
     .object({
       id: zod.number(),
@@ -416,6 +458,7 @@ export const UpdateItineraryItemBody = zod.object({
   estimatedCost: zod.number().nullish(),
   dayNumber: zod.number().nullish(),
   startMinutes: zod.number().nullish(),
+  transportModeId: zod.number().nullish(),
 });
 
 export const UpdateItineraryItemResponse = zod.object({
@@ -429,6 +472,8 @@ export const UpdateItineraryItemResponse = zod.object({
   estimatedDuration: zod.number().nullish(),
   estimatedCost: zod.number().nullish(),
   startMinutes: zod.number().nullish(),
+  transportModeId: zod.number().nullish(),
+  transportMode: zod.object({ id: zod.number(), name: zod.string(), icon: zod.string(), color: zod.string() }).nullish(),
   place: zod
     .object({
       id: zod.number(),

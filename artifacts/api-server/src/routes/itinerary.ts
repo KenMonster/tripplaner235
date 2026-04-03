@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and, asc } from "drizzle-orm";
-import { db, itineraryItemsTable, savedPlacesTable } from "@workspace/db";
+import { db, itineraryItemsTable, savedPlacesTable, transportModesTable } from "@workspace/db";
 import {
   CreateItineraryItemBody,
   CreateItineraryItemParams,
@@ -100,13 +100,16 @@ router.post("/trips/:tripId/days/:dayNumber/items", async (req, res): Promise<vo
       estimatedDuration: itineraryItemsTable.estimatedDuration,
       estimatedCost: itineraryItemsTable.estimatedCost,
       startMinutes: itineraryItemsTable.startMinutes,
+      transportModeId: itineraryItemsTable.transportModeId,
+      transportMode: { id: transportModesTable.id, name: transportModesTable.name, icon: transportModesTable.icon, color: transportModesTable.color },
       place: savedPlacesTable,
     })
     .from(itineraryItemsTable)
     .leftJoin(savedPlacesTable, eq(itineraryItemsTable.savedPlaceId, savedPlacesTable.id))
+    .leftJoin(transportModesTable, eq(itineraryItemsTable.transportModeId, transportModesTable.id))
     .where(eq(itineraryItemsTable.id, item.id));
 
-  res.status(201).json(itemWithPlace);
+  res.status(201).json({ ...itemWithPlace, transportMode: itemWithPlace?.transportMode?.id ? itemWithPlace.transportMode : null });
 });
 
 router.put("/trips/:tripId/days/:dayNumber/items/reorder", async (req, res): Promise<void> => {
@@ -136,7 +139,7 @@ router.put("/trips/:tripId/days/:dayNumber/items/reorder", async (req, res): Pro
     )
   );
 
-  const items = await db
+  const rawItems = await db
     .select({
       id: itineraryItemsTable.id,
       tripId: itineraryItemsTable.tripId,
@@ -148,10 +151,13 @@ router.put("/trips/:tripId/days/:dayNumber/items/reorder", async (req, res): Pro
       estimatedDuration: itineraryItemsTable.estimatedDuration,
       estimatedCost: itineraryItemsTable.estimatedCost,
       startMinutes: itineraryItemsTable.startMinutes,
+      transportModeId: itineraryItemsTable.transportModeId,
+      transportMode: { id: transportModesTable.id, name: transportModesTable.name, icon: transportModesTable.icon, color: transportModesTable.color },
       place: savedPlacesTable,
     })
     .from(itineraryItemsTable)
     .leftJoin(savedPlacesTable, eq(itineraryItemsTable.savedPlaceId, savedPlacesTable.id))
+    .leftJoin(transportModesTable, eq(itineraryItemsTable.transportModeId, transportModesTable.id))
     .where(
       and(
         eq(itineraryItemsTable.tripId, params.data.tripId),
@@ -160,6 +166,7 @@ router.put("/trips/:tripId/days/:dayNumber/items/reorder", async (req, res): Pro
     )
     .orderBy(asc(itineraryItemsTable.position));
 
+  const items = rawItems.map((i) => ({ ...i, transportMode: i.transportMode?.id ? i.transportMode : null }));
   res.json(ReorderItineraryItemsResponse.parse(items));
 });
 
@@ -204,13 +211,16 @@ router.put("/trips/:tripId/items/:itemId", async (req, res): Promise<void> => {
       estimatedDuration: itineraryItemsTable.estimatedDuration,
       estimatedCost: itineraryItemsTable.estimatedCost,
       startMinutes: itineraryItemsTable.startMinutes,
+      transportModeId: itineraryItemsTable.transportModeId,
+      transportMode: { id: transportModesTable.id, name: transportModesTable.name, icon: transportModesTable.icon, color: transportModesTable.color },
       place: savedPlacesTable,
     })
     .from(itineraryItemsTable)
     .leftJoin(savedPlacesTable, eq(itineraryItemsTable.savedPlaceId, savedPlacesTable.id))
+    .leftJoin(transportModesTable, eq(itineraryItemsTable.transportModeId, transportModesTable.id))
     .where(eq(itineraryItemsTable.id, item.id));
 
-  res.json(itemWithPlace);
+  res.json({ ...itemWithPlace, transportMode: itemWithPlace?.transportMode?.id ? itemWithPlace.transportMode : null });
 });
 
 router.delete("/trips/:tripId/items/:itemId", async (req, res): Promise<void> => {

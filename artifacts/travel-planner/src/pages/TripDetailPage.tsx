@@ -22,6 +22,7 @@ import {
   useSetPlaceTags,
   useUpdateSavedPlace,
   getListTagsQueryKey,
+  useListTransportModes,
 } from "@workspace/api-client-react";
 import type { ItineraryItem, SavedPlace, Tag } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -165,6 +166,7 @@ export default function TripDetailPage() {
   const { data: allTags = [] } = useListTags();
   const setPlaceTagsMutation = useSetPlaceTags();
   const updatePlaceMutation = useUpdateSavedPlace();
+  const { data: allTransportModes = [] } = useListTransportModes();
   // Ref so callbacks always see the latest items without ordering constraints
   const allCurrentItemsRef = useRef<ItineraryItem[]>([]);
 
@@ -415,6 +417,8 @@ export default function TripDetailPage() {
         const placeTags = item.place?.tags ?? [];
         return placeTags.some((t) => filterTagIds.has(t.id));
       });
+
+  const editingItem = editingPlace ? (allCurrentItems.find(i => i.savedPlaceId === editingPlace.id) ?? null) : null;
 
   const totalDuration = allCurrentItems.reduce((sum, item) => sum + (item.estimatedDuration ?? item.place?.estimatedDuration ?? 0), 0);
   const totalCost = allCurrentItems.reduce((sum, item) => sum + (item.estimatedCost ?? item.place?.estimatedCost ?? 0), 0);
@@ -818,6 +822,43 @@ export default function TripDetailPage() {
               </button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); handleSaveEdit(); }} className="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-border mt-1">
+              {/* Transport mode */}
+              {allTransportModes.length > 0 && editingItem && (
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Phương tiện đến đây</label>
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!editingItem) return;
+                        await updateItemMutation.mutateAsync({ tripId, itemId: editingItem.id, data: { transportModeId: null } });
+                        queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+                      }}
+                      className={`text-[11px] px-2 py-1 rounded-full border transition-all ${!editingItem.transportModeId ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground border-border hover:border-foreground/50"}`}
+                    >
+                      Không
+                    </button>
+                    {allTransportModes.map((mode) => {
+                      const selected = editingItem.transportModeId === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={async () => {
+                            if (!editingItem) return;
+                            await updateItemMutation.mutateAsync({ tripId, itemId: editingItem.id, data: { transportModeId: mode.id } });
+                            queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+                          }}
+                          className={`text-[11px] px-2 py-1 rounded-full border transition-all flex items-center gap-1 ${selected ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground border-border hover:border-foreground/50"}`}
+                        >
+                          <span>{mode.icon}</span>
+                          <span>{mode.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {/* Tags */}
               {allTags.length > 0 && (
                 <div>

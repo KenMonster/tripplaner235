@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
-import { db, tripsTable, itineraryItemsTable, savedPlacesTable } from "@workspace/db";
+import { db, tripsTable, itineraryItemsTable, savedPlacesTable, transportModesTable } from "@workspace/db";
 import { getTagsForPlaces } from "../lib/getTagsForPlaces";
 import {
   CreateTripBody,
@@ -69,10 +69,18 @@ router.get("/trips/:id", async (req, res): Promise<void> => {
       estimatedDuration: itineraryItemsTable.estimatedDuration,
       estimatedCost: itineraryItemsTable.estimatedCost,
       startMinutes: itineraryItemsTable.startMinutes,
+      transportModeId: itineraryItemsTable.transportModeId,
+      transportMode: {
+        id: transportModesTable.id,
+        name: transportModesTable.name,
+        icon: transportModesTable.icon,
+        color: transportModesTable.color,
+      },
       place: savedPlacesTable,
     })
     .from(itineraryItemsTable)
     .leftJoin(savedPlacesTable, eq(itineraryItemsTable.savedPlaceId, savedPlacesTable.id))
+    .leftJoin(transportModesTable, eq(itineraryItemsTable.transportModeId, transportModesTable.id))
     .where(eq(itineraryItemsTable.tripId, params.data.id))
     .orderBy(itineraryItemsTable.dayNumber, itineraryItemsTable.position);
 
@@ -80,6 +88,7 @@ router.get("/trips/:id", async (req, res): Promise<void> => {
   const tagsMap = await getTagsForPlaces(placeIds);
   const items = rawItems.map((item) => ({
     ...item,
+    transportMode: item.transportMode?.id ? item.transportMode : null,
     place: item.place ? { ...item.place, tags: tagsMap.get(item.place.id) ?? [] } : null,
   }));
 
