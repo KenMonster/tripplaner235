@@ -5,6 +5,7 @@ import tripsRouter from "./trips";
 import itineraryRouter from "./itinerary";
 import budgetRouter from "./budget";
 import tagsRouter from "./tags";
+import sharesRouter from "./shares";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(savedPlacesRouter);
 router.use(tripsRouter);
 router.use(itineraryRouter);
 router.use(budgetRouter);
+router.use(sharesRouter);
 
 export default router;

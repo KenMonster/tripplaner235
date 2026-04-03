@@ -1,10 +1,11 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2 } from "lucide-react";
 import { fmtCost } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
+import ShareModal from "@/components/ShareModal";
 import {
   useGetTrip,
   useListSavedPlaces,
@@ -61,6 +62,7 @@ export default function TripDetailPage() {
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [showShareModal, setShowShareModal] = useState(false);
   const { symbol } = useCurrency();
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const itemRefsMap = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -335,7 +337,7 @@ export default function TripDetailPage() {
       <div className={`flex flex-col bg-sidebar border-r border-sidebar-border shadow-sm z-10 overflow-hidden transition-all duration-300 ease-in-out ${sidebarOpen ? "w-[400px] min-w-[400px]" : "w-0 min-w-0"}`}>
         {/* Header */}
         <div className="p-4 border-b border-border">
-          <div className="flex items-start justify-between gap-2 mb-3">
+          <div className="flex items-center justify-between gap-2 mb-3">
             <button
               className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
               onClick={() => setLocation("/trips")}
@@ -344,13 +346,22 @@ export default function TripDetailPage() {
               <ArrowLeft className="w-4 h-4" />
               My Trips
             </button>
-            <button
-              onClick={() => setSidebarOpen(false)}
-              className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
-              title="Thu gọn"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setShowShareModal(true)}
+                className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                title="Chia sẻ"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setSidebarOpen(false)}
+                className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
+                title="Thu gọn"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           <h1 className="text-lg font-bold text-foreground">{trip.name}</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -859,6 +870,15 @@ export default function TripDetailPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Share modal */}
+      {showShareModal && (
+        <ShareModal
+          tripId={tripId}
+          tripName={trip.name}
+          onClose={() => setShowShareModal(false)}
+        />
       )}
 
     </div>
