@@ -70,6 +70,7 @@ export default function TripDetailPage() {
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const itemRefsMap = useRef<Map<number, HTMLDivElement>>(new Map());
   const hasAutoFlownRef = useRef(false);
+  const dayScrollRef = useRef<HTMLDivElement>(null);
 
   const handleItemClick = useCallback((item: ItineraryItem) => {
     if (!item.place?.longitude || !item.place?.latitude) return;
@@ -459,16 +460,12 @@ export default function TripDetailPage() {
         {/* Day blocks */}
         <div className="flex items-center gap-1 px-2 py-2 border-b border-border">
           <button
-            onClick={() => {
-              const idx = days.findIndex((d) => d.dayNumber === activeDay);
-              if (idx > 0) { setActiveDay(days[idx - 1].dayNumber); setSelectedItemId(null); }
-            }}
-            disabled={days.findIndex((d) => d.dayNumber === activeDay) === 0}
-            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 shrink-0"
+            onClick={() => dayScrollRef.current?.scrollBy({ left: -120, behavior: "smooth" })}
+            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <div className="flex gap-1.5 overflow-x-auto scrollbar-hide flex-1">
+          <div ref={dayScrollRef} className="flex gap-1.5 overflow-x-auto scrollbar-hide flex-1">
             {days.map((day) => (
               <button
                 key={day.dayNumber}
@@ -488,12 +485,8 @@ export default function TripDetailPage() {
             ))}
           </div>
           <button
-            onClick={() => {
-              const idx = days.findIndex((d) => d.dayNumber === activeDay);
-              if (idx < days.length - 1) { setActiveDay(days[idx + 1].dayNumber); setSelectedItemId(null); }
-            }}
-            disabled={days.findIndex((d) => d.dayNumber === activeDay) === days.length - 1}
-            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 shrink-0"
+            onClick={() => dayScrollRef.current?.scrollBy({ left: 120, behavior: "smooth" })}
+            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
