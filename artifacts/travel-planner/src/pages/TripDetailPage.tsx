@@ -1,9 +1,10 @@
-import React, { useState, useRef, useCallback } from "react";
+import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight, TrainFront } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight, TrainFront, MousePointerClick } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
+import SavePlaceModal from "@/components/SavePlaceModal";
 import {
   useGetTrip,
   useListSavedPlaces,
@@ -11,11 +12,19 @@ import {
   useDeleteItineraryItem,
   useReorderItineraryItems,
   getGetTripQueryKey,
+  getListSavedPlacesQueryKey,
 } from "@workspace/api-client-react";
 import type { ItineraryItem, SavedPlace } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { format, parseISO } from "date-fns";
+
+interface GeocodingFeature {
+  id: string;
+  place_name: string;
+  text: string;
+  center: [number, number];
+}
 
 type RouteMode = "driving" | "walking" | "cycling" | "transit";
 
@@ -32,8 +41,13 @@ export default function TripDetailPage() {
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [dragOverItem, setDragOverItem] = useState<number | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
+  const [clickPinCoords, setClickPinCoords] = useState<{ lng: number; lat: number } | null>(null);
+  const [pendingGeoFeature, setPendingGeoFeature] = useState<GeocodingFeature | null>(null);
+  const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const itemRefsMap = useRef<Map<number, HTMLDivElement>>(new Map());
+  const hasAutoFlownRef = useRef(false);
 
   const handleItemClick = useCallback((item: ItineraryItem) => {
     if (!item.place?.longitude || !item.place?.latitude) return;
@@ -51,6 +65,34 @@ export default function TripDetailPage() {
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, []);
 
+  const handleMapClick = useCallback(async ({ lng, lat }: { lng: number; lat: number }) => {
+    setClickPinCoords({ lng, lat });
+    setIsReverseGeocoding(true);
+    try {
+      const token = import.meta.env.VITE_MAPBOX_TOKEN;
+      const res = await fetch(
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?access_token=${token}&limit=1`
+      );
+      const data = await res.json();
+      const feature = data.features?.[0];
+      if (feature) {
+        setPendingGeoFeature(feature);
+      } else {
+        setPendingGeoFeature({
+          id: `pin-${lng}-${lat}`,
+          place_name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+          text: "Vị trí đã chọn",
+          center: [lng, lat],
+        });
+      }
+    } catch {
+      toast({ title: "Không thể tải thông tin địa điểm", variant: "destructive" });
+      setClickPinCoords(null);
+    } finally {
+      setIsReverseGeocoding(false);
+    }
+  }, [toast]);
+
   const { data: trip, isLoading } = useGetTrip(tripId, {
     query: { enabled: !!tripId, queryKey: getGetTripQueryKey(tripId) },
   });
@@ -58,6 +100,27 @@ export default function TripDetailPage() {
   const createItemMutation = useCreateItineraryItem();
   const deleteItemMutation = useDeleteItineraryItem();
   const reorderMutation = useReorderItineraryItems();
+
+  useEffect(() => {
+    if (!mapReady || !trip || hasAutoFlownRef.current) return;
+    const map = mapRef.current;
+    if (!map) return;
+    const allItems = (trip.days ?? []).flatMap((d) => d.items ?? []);
+    const coords = allItems
+      .filter((i) => i.place?.latitude && i.place?.longitude)
+      .map((i) => [i.place!.longitude!, i.place!.latitude!] as [number, number]);
+    if (coords.length === 0) return;
+    hasAutoFlownRef.current = true;
+    if (coords.length === 1) {
+      map.flyTo({ center: coords[0], zoom: 13, duration: 1200 });
+    } else {
+      const bounds = coords.reduce(
+        (b, c) => b.extend(c),
+        new mapboxgl.LngLatBounds(coords[0], coords[0])
+      );
+      map.fitBounds(bounds, { padding: 80, maxZoom: 14, duration: 1200 });
+    }
+  }, [mapReady, trip]);
 
   const currentDay = trip?.days?.find((d) => d.dayNumber === activeDay);
   const currentItems: ItineraryItem[] = currentDay?.items ?? [];
@@ -348,12 +411,30 @@ export default function TripDetailPage() {
       {/* Map */}
       <div className="flex-1 relative">
         <MapView
-          onMapReady={(map) => { mapRef.current = map; }}
+          onMapReady={(map) => { mapRef.current = map; setMapReady(true); }}
           itineraryItems={currentItems}
           routeMode={routeMode}
           showRoute={currentItems.length >= 2}
           onItineraryMarkerClick={handleMarkerClick}
+          onMapClick={handleMapClick}
+          clickPinCoords={clickPinCoords}
         />
+
+        {/* Click-to-save hint */}
+        {!clickPinCoords && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/60 backdrop-blur-sm text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 pointer-events-none">
+            <MousePointerClick className="w-3.5 h-3.5" />
+            Click bản đồ để lưu địa điểm
+          </div>
+        )}
+
+        {/* Reverse geocoding loading */}
+        {isReverseGeocoding && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-card border border-border shadow-lg text-sm px-4 py-2 rounded-full flex items-center gap-2">
+            <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+            Đang tải thông tin...
+          </div>
+        )}
       </div>
 
       {/* Add place modal */}
@@ -399,6 +480,26 @@ export default function TripDetailPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Save place from map click modal */}
+      {pendingGeoFeature && (
+        <SavePlaceModal
+          feature={pendingGeoFeature}
+          onClose={() => {
+            setPendingGeoFeature(null);
+            setClickPinCoords(null);
+          }}
+          onSaved={() => {
+            setPendingGeoFeature(null);
+            setClickPinCoords(null);
+            queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
+            toast({
+              title: "Địa điểm đã được lưu!",
+              description: "Bạn có thể thêm vào lịch trình qua nút \"Add Place\".",
+            });
+          }}
+        />
       )}
     </div>
   );
