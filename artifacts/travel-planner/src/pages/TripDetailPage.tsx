@@ -42,7 +42,8 @@ export default function TripDetailPage() {
   const [dragOverItem, setDragOverItem] = useState<number | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
   const [clickPinCoords, setClickPinCoords] = useState<{ lng: number; lat: number } | null>(null);
-  const [pendingGeoFeature, setPendingGeoFeature] = useState<GeocodingFeature | null>(null);
+  const [previewFeature, setPreviewFeature] = useState<GeocodingFeature | null>(null);
+  const [saveModalFeature, setSaveModalFeature] = useState<GeocodingFeature | null>(null);
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -67,6 +68,7 @@ export default function TripDetailPage() {
 
   const handleMapClick = useCallback(async ({ lng, lat }: { lng: number; lat: number }) => {
     setClickPinCoords({ lng, lat });
+    setPreviewFeature(null);
     setIsReverseGeocoding(true);
     try {
       const token = import.meta.env.VITE_MAPBOX_TOKEN;
@@ -75,16 +77,12 @@ export default function TripDetailPage() {
       );
       const data = await res.json();
       const feature = data.features?.[0];
-      if (feature) {
-        setPendingGeoFeature(feature);
-      } else {
-        setPendingGeoFeature({
-          id: `pin-${lng}-${lat}`,
-          place_name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-          text: "Vị trí đã chọn",
-          center: [lng, lat],
-        });
-      }
+      setPreviewFeature(feature ?? {
+        id: `pin-${lng}-${lat}`,
+        place_name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        text: "Vị trí đã chọn",
+        center: [lng, lat] as [number, number],
+      });
     } catch {
       toast({ title: "Không thể tải thông tin địa điểm", variant: "destructive" });
       setClickPinCoords(null);
@@ -92,6 +90,11 @@ export default function TripDetailPage() {
       setIsReverseGeocoding(false);
     }
   }, [toast]);
+
+  const dismissPin = useCallback(() => {
+    setClickPinCoords(null);
+    setPreviewFeature(null);
+  }, []);
 
   const { data: trip, isLoading } = useGetTrip(tripId, {
     query: { enabled: !!tripId, queryKey: getGetTripQueryKey(tripId) },
@@ -420,8 +423,8 @@ export default function TripDetailPage() {
           clickPinCoords={clickPinCoords}
         />
 
-        {/* Click-to-save hint */}
-        {!clickPinCoords && (
+        {/* Click-to-save hint — only when no pin */}
+        {!clickPinCoords && !isReverseGeocoding && (
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/60 backdrop-blur-sm text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 pointer-events-none">
             <MousePointerClick className="w-3.5 h-3.5" />
             Click bản đồ để lưu địa điểm
@@ -433,6 +436,35 @@ export default function TripDetailPage() {
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-card border border-border shadow-lg text-sm px-4 py-2 rounded-full flex items-center gap-2">
             <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
             Đang tải thông tin...
+          </div>
+        )}
+
+        {/* Place preview card — bottom-right of map */}
+        {previewFeature && !isReverseGeocoding && (
+          <div className="absolute bottom-4 right-4 w-72 bg-card border border-border rounded-xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 duration-200">
+            <div className="p-3.5">
+              <div className="flex items-start justify-between gap-2 mb-0.5">
+                <p className="text-sm font-semibold text-foreground leading-snug flex-1 line-clamp-2">
+                  {previewFeature.text}
+                </p>
+                <button
+                  onClick={dismissPin}
+                  className="shrink-0 p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5 rotate-45" />
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground line-clamp-2 mb-3">
+                {previewFeature.place_name}
+              </p>
+              <button
+                onClick={() => setSaveModalFeature(previewFeature)}
+                className="w-full bg-primary text-primary-foreground text-sm font-medium py-2 rounded-lg hover:bg-primary/90 transition-colors flex items-center justify-center gap-1.5"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                Lưu địa điểm
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -482,21 +514,18 @@ export default function TripDetailPage() {
         </div>
       )}
 
-      {/* Save place from map click modal */}
-      {pendingGeoFeature && (
+      {/* Save place modal — opened from preview card */}
+      {saveModalFeature && (
         <SavePlaceModal
-          feature={pendingGeoFeature}
-          onClose={() => {
-            setPendingGeoFeature(null);
-            setClickPinCoords(null);
-          }}
+          feature={saveModalFeature}
+          onClose={() => setSaveModalFeature(null)}
           onSaved={() => {
-            setPendingGeoFeature(null);
-            setClickPinCoords(null);
+            setSaveModalFeature(null);
+            dismissPin();
             queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
             toast({
               title: "Địa điểm đã được lưu!",
-              description: "Bạn có thể thêm vào lịch trình qua nút \"Add Place\".",
+              description: "Thêm vào lịch trình qua nút \"Add Place\".",
             });
           }}
         />
