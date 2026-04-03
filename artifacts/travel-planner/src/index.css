@@ -249,6 +249,14 @@
   cursor: pointer;
 }
 
+.start-flag {
+  position: absolute;
+  top: -22px;
+  left: 6px;
+  pointer-events: none;
+  z-index: 2;
+}
+
 .click-pin-marker {
   width: 36px;
   height: 36px;

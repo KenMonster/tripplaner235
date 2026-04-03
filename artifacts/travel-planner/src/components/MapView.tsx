@@ -220,6 +220,19 @@ export default function MapView({
         el.className = "numbered-marker";
         el.textContent = String(idx + 1);
       }
+      // Start flag badge for first place
+      if (idx === 0) {
+        el.style.position = "relative";
+        el.style.overflow = "visible";
+        const flag = document.createElement("div");
+        flag.className = "start-flag";
+        flag.innerHTML = `<svg viewBox="0 0 14 22" width="14" height="22" xmlns="http://www.w3.org/2000/svg">
+          <line x1="2" y1="0" x2="2" y2="22" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round"/>
+          <polygon points="2,1 14,5 2,10" fill="#16a34a"/>
+        </svg>`;
+        el.appendChild(flag);
+      }
+
       el.title = item.place.name ?? "";
       el.style.cursor = "pointer";
       el.addEventListener("click", (e) => {
