@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2, UserPlus, Mail, Shield, Eye, Pencil } from "lucide-react";
+import { Plus, Trash2, UserPlus, Mail, Shield, Eye, Pencil, Link, Check, Copy } from "lucide-react";
 import { useShares, type Permission } from "@/hooks/useShares";
 import { useToast } from "@/hooks/use-toast";
 
@@ -15,10 +15,20 @@ export default function ShareModal({ tripId, tripName, onClose }: ShareModalProp
   const [email, setEmail] = useState("");
   const [permission, setPermission] = useState<Permission>("view");
   const [adding, setAdding] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const shareUrl = window.location.href.split("?")[0];
 
   useEffect(() => {
     fetchShares();
   }, [fetchShares]);
+
+  function handleCopyLink() {
+    navigator.clipboard.writeText(shareUrl).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
@@ -72,6 +82,30 @@ export default function ShareModal({ tripId, tripName, onClose }: ShareModalProp
           >
             <Plus className="w-4 h-4 rotate-45" />
           </button>
+        </div>
+
+        {/* Copy link section */}
+        <div className="px-5 py-4 border-b border-border bg-muted/30">
+          <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-2 flex items-center gap-1.5">
+            <Link className="w-3 h-3" />
+            Chia sẻ qua link
+          </p>
+          <div className="flex items-center gap-2">
+            <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 text-xs text-muted-foreground truncate select-all cursor-text">
+              {shareUrl}
+            </div>
+            <button
+              onClick={handleCopyLink}
+              className={`shrink-0 flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border transition-all ${
+                copied
+                  ? "bg-green-50 border-green-200 text-green-700 dark:bg-green-950 dark:border-green-800 dark:text-green-400"
+                  : "bg-background border-border text-foreground hover:bg-muted"
+              }`}
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? "Đã sao chép" : "Sao chép"}
+            </button>
+          </div>
         </div>
 
         {/* Add email form */}
