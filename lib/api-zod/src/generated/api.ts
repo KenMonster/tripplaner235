@@ -232,6 +232,7 @@ export const GetTripResponse = zod.object({
           note: zod.string().nullish(),
           estimatedDuration: zod.number().nullish(),
           estimatedCost: zod.number().nullish(),
+          startMinutes: zod.number().nullish(),
           place: zod
             .object({
               id: zod.number(),
@@ -310,6 +311,7 @@ export const ListItineraryItemsResponseItem = zod.object({
   note: zod.string().nullish(),
   estimatedDuration: zod.number().nullish(),
   estimatedCost: zod.number().nullish(),
+  startMinutes: zod.number().nullish(),
   place: zod
     .object({
       id: zod.number(),
@@ -412,6 +414,7 @@ export const UpdateItineraryItemBody = zod.object({
   estimatedDuration: zod.number().nullish(),
   estimatedCost: zod.number().nullish(),
   dayNumber: zod.number().nullish(),
+  startMinutes: zod.number().nullish(),
 });
 
 export const UpdateItineraryItemResponse = zod.object({
@@ -424,6 +427,7 @@ export const UpdateItineraryItemResponse = zod.object({
   note: zod.string().nullish(),
   estimatedDuration: zod.number().nullish(),
   estimatedCost: zod.number().nullish(),
+  startMinutes: zod.number().nullish(),
   place: zod
     .object({
       id: zod.number(),

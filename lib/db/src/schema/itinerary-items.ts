@@ -14,6 +14,7 @@ export const itineraryItemsTable = pgTable("itinerary_items", {
   note: text("note"),
   estimatedDuration: integer("estimated_duration"),
   estimatedCost: real("estimated_cost"),
+  startMinutes: integer("start_minutes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

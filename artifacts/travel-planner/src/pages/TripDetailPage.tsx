@@ -443,6 +443,24 @@ export default function TripDetailPage() {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
   }
 
+  async function handleMove(itemId: number, newStartMinutes: number) {
+    // Save the new start time
+    await updateItemMutation.mutateAsync({ tripId, itemId, data: { startMinutes: newStartMinutes } });
+    // Re-sort all items in this day by their effective startMinutes
+    const getStart = (item: typeof allCurrentItems[0]) =>
+      item.id === itemId ? newStartMinutes : item.startMinutes ?? null;
+    let cursor = 8 * 60;
+    const itemsWithStart = allCurrentItems.map((item) => {
+      const s = getStart(item) ?? cursor;
+      cursor = s + (item.estimatedDuration ?? item.place?.estimatedDuration ?? 60);
+      return { id: item.id, s };
+    });
+    itemsWithStart.sort((a, b) => a.s - b.s);
+    const newOrder = itemsWithStart.map((x) => x.id);
+    await reorderMutation.mutateAsync({ tripId, dayNumber: activeDay, data: { itemIds: newOrder } });
+    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+  }
+
   function handleDragStart(itemId: number) {
     setDraggedItem(itemId);
   }
@@ -701,6 +719,7 @@ export default function TripDetailPage() {
           onItemClick={handleItemClick}
           onItemRemove={handleRemoveItem}
           onDurationChange={handleDurationChange}
+          onMove={handleMove}
         />
 
         {/* Add place button */}

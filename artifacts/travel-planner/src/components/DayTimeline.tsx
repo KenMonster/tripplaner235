@@ -14,7 +14,6 @@ const MIN_DURATION = 15;
 const SNAP_MINS = 15;
 const DEFAULT_DURATION = 60;
 const HOUR_H = 60 * PX_PER_MIN;
-
 const HOURS = Array.from({ length: DAY_END_H - DAY_START_H + 1 }, (_, i) => DAY_START_H + i);
 
 function formatHour(h: number) {
@@ -22,7 +21,6 @@ function formatHour(h: number) {
   if (h === 12) return "12 PM";
   return h < 12 ? `${h} AM` : `${h - 12} PM`;
 }
-
 function formatTime(mins: number) {
   const h = Math.floor(mins / 60) % 24;
   const m = mins % 60;
@@ -30,18 +28,44 @@ function formatTime(mins: number) {
   const hh = h % 12 === 0 ? 12 : h % 12;
   return `${hh}:${String(m).padStart(2, "0")} ${ampm}`;
 }
-
+function snapTo(v: number, snap: number) {
+  return Math.round(v / snap) * snap;
+}
+function clamp(v: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, v));
+}
 function minToY(min: number) {
   return (min - DAY_START_MIN) * PX_PER_MIN;
 }
+function yToMin(y: number) {
+  return DAY_START_MIN + y / PX_PER_MIN;
+}
 
-function computeStartMins(items: ItineraryItem[], localDurations: Map<number, number>): number[] {
+function computeEffectiveStart(
+  items: ItineraryItem[],
+  localOverrides: Map<number, { startMinutes?: number; duration?: number }>,
+): Map<number, number> {
+  const map = new Map<number, number>();
   let cur = 8 * 60;
-  return items.map((item) => {
-    const start = cur;
-    cur += localDurations.get(item.id) ?? item.estimatedDuration ?? item.place?.estimatedDuration ?? DEFAULT_DURATION;
-    return start;
-  });
+  // Sort items by position (original order) to compute cumulative times
+  for (const item of items) {
+    const override = localOverrides.get(item.id);
+    const start =
+      override?.startMinutes != null
+        ? override.startMinutes
+        : item.startMinutes != null
+        ? item.startMinutes
+        : cur;
+    map.set(item.id, start);
+    const dur =
+      override?.duration != null
+        ? override.duration
+        : item.estimatedDuration ?? item.place?.estimatedDuration ?? DEFAULT_DURATION;
+    if (item.startMinutes == null && override?.startMinutes == null) {
+      cur = start + dur;
+    }
+  }
+  return map;
 }
 
 interface Props {
@@ -51,49 +75,119 @@ interface Props {
   onItemClick: (item: ItineraryItem) => void;
   onItemRemove: (itemId: number) => void;
   onDurationChange: (itemId: number, newDuration: number) => Promise<void>;
+  onMove: (itemId: number, newStartMinutes: number) => Promise<void>;
 }
 
-export default function DayTimeline({ items, selectedItemId, symbol, onItemClick, onItemRemove, onDurationChange }: Props) {
-  const [localDurations, setLocalDurations] = useState<Map<number, number>>(new Map());
-  const dragState = useRef<{ id: number; startY: number; origDuration: number } | null>(null);
+type DragKind = "resize" | "move";
+interface DragState {
+  id: number;
+  kind: DragKind;
+  startY: number;
+  origDuration: number;
+  origStart: number;
+}
+
+export default function DayTimeline({ items, selectedItemId, symbol, onItemClick, onItemRemove, onDurationChange, onMove }: Props) {
+  const [localOverrides, setLocalOverrides] = useState<Map<number, { startMinutes?: number; duration?: number }>>(new Map());
+  const dragRef = useRef<DragState | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const startMins = computeStartMins(items, localDurations);
-
+  // Reset local state when items change (ids change)
   useEffect(() => {
-    setLocalDurations(new Map());
+    setLocalOverrides(new Map());
   }, [items.map((i) => i.id).join(",")]);
 
+  // Auto-scroll to first item on mount
   useEffect(() => {
     if (scrollRef.current) {
-      const firstY = minToY(8 * 60) - 24;
-      scrollRef.current.scrollTop = Math.max(0, firstY);
+      scrollRef.current.scrollTop = Math.max(0, minToY(8 * 60) - 32);
     }
   }, []);
 
-  const handleResizeDown = useCallback((e: React.PointerEvent, item: ItineraryItem, origDuration: number) => {
-    e.stopPropagation();
-    e.preventDefault();
-    dragState.current = { id: item.id, startY: e.clientY, origDuration };
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  }, []);
+  const startMap = computeEffectiveStart(items, localOverrides);
 
-  const handleResizeMove = useCallback((e: React.PointerEvent, itemId: number) => {
-    if (!dragState.current || dragState.current.id !== itemId) return;
-    e.preventDefault();
-    const dy = e.clientY - dragState.current.startY;
-    const rawDelta = dy / PX_PER_MIN;
-    const snapped = Math.round(rawDelta / SNAP_MINS) * SNAP_MINS;
-    const newDur = Math.max(MIN_DURATION, dragState.current.origDuration + snapped);
-    setLocalDurations((prev) => new Map(prev).set(itemId, newDur));
-  }, []);
+  // Sort items by effective start for display (preserving DB order for equal times)
+  const displayItems = [...items].sort((a, b) => (startMap.get(a.id) ?? 0) - (startMap.get(b.id) ?? 0));
 
-  const handleResizeUp = useCallback(async (e: React.PointerEvent, item: ItineraryItem) => {
-    if (!dragState.current || dragState.current.id !== item.id) return;
-    const finalDur = localDurations.get(item.id) ?? dragState.current.origDuration;
-    dragState.current = null;
-    await onDurationChange(item.id, finalDur);
-  }, [localDurations, onDurationChange]);
+  function getDuration(item: ItineraryItem) {
+    return (
+      localOverrides.get(item.id)?.duration ??
+      item.estimatedDuration ??
+      item.place?.estimatedDuration ??
+      DEFAULT_DURATION
+    );
+  }
+
+  // ── Pointer handlers (shared across resize+move) ─────────────────────
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent, item: ItineraryItem, kind: DragKind) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const origStart = startMap.get(item.id) ?? 8 * 60;
+      dragRef.current = {
+        id: item.id,
+        kind,
+        startY: e.clientY,
+        origDuration: getDuration(item),
+        origStart,
+      };
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    },
+    [startMap, localOverrides],
+  );
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent, itemId: number) => {
+      const drag = dragRef.current;
+      if (!drag || drag.id !== itemId) return;
+      e.preventDefault();
+      const dy = e.clientY - drag.startY;
+      const deltaMins = dy / PX_PER_MIN;
+
+      if (drag.kind === "resize") {
+        const newDur = Math.max(MIN_DURATION, snapTo(drag.origDuration + deltaMins, SNAP_MINS));
+        setLocalOverrides((prev) => {
+          const next = new Map(prev);
+          const cur = next.get(itemId) ?? {};
+          next.set(itemId, { ...cur, duration: newDur });
+          return next;
+        });
+      } else {
+        // move
+        const newStart = clamp(
+          snapTo(drag.origStart + deltaMins, SNAP_MINS),
+          DAY_START_MIN,
+          DAY_END_MIN - MIN_DURATION,
+        );
+        setLocalOverrides((prev) => {
+          const next = new Map(prev);
+          const cur = next.get(itemId) ?? {};
+          next.set(itemId, { ...cur, startMinutes: newStart });
+          return next;
+        });
+      }
+    },
+    [],
+  );
+
+  const handlePointerUp = useCallback(
+    async (e: React.PointerEvent, item: ItineraryItem) => {
+      const drag = dragRef.current;
+      if (!drag || drag.id !== item.id) return;
+      dragRef.current = null;
+
+      const ov = localOverrides.get(item.id);
+      if (drag.kind === "resize") {
+        const finalDur = ov?.duration ?? drag.origDuration;
+        await onDurationChange(item.id, finalDur);
+      } else {
+        const finalStart = ov?.startMinutes ?? drag.origStart;
+        await onMove(item.id, finalStart);
+      }
+    },
+    [localOverrides, onDurationChange, onMove],
+  );
 
   const now = new Date();
   const nowMins = now.getHours() * 60 + now.getMinutes();
@@ -118,7 +212,11 @@ export default function DayTimeline({ items, selectedItemId, symbol, onItemClick
         </div>
 
         {/* Grid */}
-        <div className="flex-1 relative border-l border-border/40" style={{ height: GRID_HEIGHT + HOUR_H }}>
+        <div
+          ref={gridRef}
+          className="flex-1 relative border-l border-border/40"
+          style={{ height: GRID_HEIGHT + HOUR_H }}
+        >
           {/* Hour lines */}
           {HOURS.map((h) => (
             <div
@@ -127,20 +225,19 @@ export default function DayTimeline({ items, selectedItemId, symbol, onItemClick
               style={{ top: minToY(h * 60) }}
             />
           ))}
-
           {/* Half-hour lines */}
           {HOURS.slice(0, -1).map((h) => (
             <div
-              key={`half-${h}`}
+              key={`hh-${h}`}
               className="absolute left-0 right-0 border-t border-border/15"
               style={{ top: minToY(h * 60 + 30) }}
             />
           ))}
 
-          {/* Now line */}
+          {/* Now indicator */}
           {showNowLine && (
             <div
-              className="absolute left-0 right-0 z-20 flex items-center"
+              className="absolute left-0 right-0 z-20 flex items-center pointer-events-none"
               style={{ top: minToY(nowMins) }}
             >
               <div className="w-2 h-2 rounded-full bg-red-500 -ml-1 shrink-0" />
@@ -148,41 +245,57 @@ export default function DayTimeline({ items, selectedItemId, symbol, onItemClick
             </div>
           )}
 
-          {/* Items */}
-          {items.map((item, idx) => {
-            const startMin = startMins[idx];
-            const dur = localDurations.get(item.id) ?? item.estimatedDuration ?? item.place?.estimatedDuration ?? DEFAULT_DURATION;
+          {/* Event blocks */}
+          {displayItems.map((item) => {
+            const startMin = startMap.get(item.id) ?? 8 * 60;
+            const dur = getDuration(item);
             const top = minToY(startMin);
             const height = Math.max(MIN_DURATION * PX_PER_MIN, dur * PX_PER_MIN);
             const endMin = startMin + dur;
             const isSelected = selectedItemId === item.id;
+            const isDragging = dragRef.current?.id === item.id;
             const firstTag = item.place?.tags?.[0];
             const accent = firstTag?.color ?? "#6366f1";
             const icon = firstTag ? getTagIcon(firstTag) : null;
             const cost = item.estimatedCost ?? item.place?.estimatedCost;
-            const isDraggingThis = dragState.current?.id === item.id;
 
             return (
               <div
                 key={item.id}
-                className="absolute left-1 right-1 rounded-md overflow-hidden cursor-pointer group"
+                className="absolute left-1 right-1 rounded-md overflow-hidden group"
                 style={{
                   top,
                   height,
                   background: accent + "22",
                   borderLeft: `3px solid ${accent}`,
-                  outline: isSelected ? `2px solid ${accent}` : isDraggingThis ? `2px solid ${accent}88` : "none",
+                  outline: isSelected ? `2px solid ${accent}` : "none",
                   outlineOffset: "1px",
-                  zIndex: isSelected ? 10 : 5,
+                  zIndex: isDragging ? 30 : isSelected ? 10 : 5,
+                  cursor: isDragging ? "grabbing" : "grab",
+                  transition: isDragging ? "none" : "box-shadow 0.1s",
+                  boxShadow: isDragging ? "0 4px 16px rgba(0,0,0,0.18)" : undefined,
                 }}
-                onClick={() => onItemClick(item)}
+                onClick={(e) => { if (!dragRef.current) onItemClick(item); }}
+                onPointerDown={(e) => {
+                  // Only drag from body (not the resize handle)
+                  if ((e.target as HTMLElement).closest("[data-resize]")) return;
+                  handlePointerDown(e, item, "move");
+                }}
+                onPointerMove={(e) => handlePointerMove(e, item.id)}
+                onPointerUp={(e) => handlePointerUp(e, item)}
+                onPointerCancel={() => {
+                  dragRef.current = null;
+                  setLocalOverrides((prev) => {
+                    const next = new Map(prev);
+                    next.delete(item.id);
+                    return next;
+                  });
+                }}
               >
                 {/* Content */}
-                <div className="px-1.5 pt-1 pb-5 h-full overflow-hidden">
+                <div className="px-1.5 pt-1 pb-4 h-full overflow-hidden pointer-events-none">
                   <div className="flex items-start gap-1">
-                    {icon && (
-                      <span className="text-sm shrink-0 leading-none mt-px">{icon}</span>
-                    )}
+                    {icon && <span className="text-sm shrink-0 leading-none mt-px">{icon}</span>}
                     <div className="flex-1 min-w-0">
                       <p className="text-[11px] font-semibold leading-tight truncate" style={{ color: accent }}>
                         {item.place?.name ?? item.customName ?? "Địa điểm"}
@@ -211,22 +324,24 @@ export default function DayTimeline({ items, selectedItemId, symbol, onItemClick
                         </div>
                       )}
                     </div>
-                    <button
-                      className="shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-all"
-                      onClick={(e) => { e.stopPropagation(); onItemRemove(item.id); }}
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
                   </div>
                 </div>
 
+                {/* Delete button */}
+                <button
+                  className="absolute top-0.5 right-0.5 p-0.5 rounded opacity-0 group-hover:opacity-100 hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-all z-10"
+                  onClick={(e) => { e.stopPropagation(); onItemRemove(item.id); }}
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+
                 {/* Resize handle */}
                 <div
-                  className="absolute bottom-0 left-0 right-0 h-4 flex items-center justify-center cursor-ns-resize group/resize"
-                  onPointerDown={(e) => handleResizeDown(e, item, dur)}
-                  onPointerMove={(e) => handleResizeMove(e, item.id)}
-                  onPointerUp={(e) => handleResizeUp(e, item)}
-                  onPointerCancel={(e) => { dragState.current = null; }}
+                  data-resize="true"
+                  className="absolute bottom-0 left-0 right-0 h-4 flex items-center justify-center cursor-ns-resize group/resize z-10"
+                  onPointerDown={(e) => { e.stopPropagation(); handlePointerDown(e, item, "resize"); }}
+                  onPointerMove={(e) => { e.stopPropagation(); handlePointerMove(e, item.id); }}
+                  onPointerUp={(e) => { e.stopPropagation(); handlePointerUp(e, item); }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div

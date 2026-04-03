@@ -68,6 +68,7 @@ router.get("/trips/:id", async (req, res): Promise<void> => {
       note: itineraryItemsTable.note,
       estimatedDuration: itineraryItemsTable.estimatedDuration,
       estimatedCost: itineraryItemsTable.estimatedCost,
+      startMinutes: itineraryItemsTable.startMinutes,
       place: savedPlacesTable,
     })
     .from(itineraryItemsTable)

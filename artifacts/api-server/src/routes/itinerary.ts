@@ -34,6 +34,7 @@ router.get("/trips/:tripId/days/:dayNumber/items", async (req, res): Promise<voi
       note: itineraryItemsTable.note,
       estimatedDuration: itineraryItemsTable.estimatedDuration,
       estimatedCost: itineraryItemsTable.estimatedCost,
+      startMinutes: itineraryItemsTable.startMinutes,
       place: savedPlacesTable,
     })
     .from(itineraryItemsTable)
@@ -97,6 +98,7 @@ router.post("/trips/:tripId/days/:dayNumber/items", async (req, res): Promise<vo
       note: itineraryItemsTable.note,
       estimatedDuration: itineraryItemsTable.estimatedDuration,
       estimatedCost: itineraryItemsTable.estimatedCost,
+      startMinutes: itineraryItemsTable.startMinutes,
       place: savedPlacesTable,
     })
     .from(itineraryItemsTable)
@@ -144,6 +146,7 @@ router.put("/trips/:tripId/days/:dayNumber/items/reorder", async (req, res): Pro
       note: itineraryItemsTable.note,
       estimatedDuration: itineraryItemsTable.estimatedDuration,
       estimatedCost: itineraryItemsTable.estimatedCost,
+      startMinutes: itineraryItemsTable.startMinutes,
       place: savedPlacesTable,
     })
     .from(itineraryItemsTable)
@@ -199,6 +202,7 @@ router.put("/trips/:tripId/items/:itemId", async (req, res): Promise<void> => {
       note: itineraryItemsTable.note,
       estimatedDuration: itineraryItemsTable.estimatedDuration,
       estimatedCost: itineraryItemsTable.estimatedCost,
+      startMinutes: itineraryItemsTable.startMinutes,
       place: savedPlacesTable,
     })
     .from(itineraryItemsTable)
