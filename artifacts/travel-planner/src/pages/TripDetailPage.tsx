@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, ChevronLeft, ChevronRight } from "lucide-react";
 import { fmtCost } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
@@ -60,6 +60,7 @@ export default function TripDetailPage() {
   const [editFormCost, setEditFormCost] = useState("");
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const { symbol } = useCurrency();
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const itemRefsMap = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -313,7 +314,7 @@ export default function TripDetailPage() {
   return (
     <div className="flex h-full w-full overflow-hidden">
       {/* Left panel */}
-      <div className="w-[400px] min-w-[400px] flex flex-col bg-sidebar border-r border-sidebar-border shadow-sm z-10 overflow-hidden">
+      <div className={`flex flex-col bg-sidebar border-r border-sidebar-border shadow-sm z-10 overflow-hidden transition-all duration-300 ease-in-out ${sidebarOpen ? "w-[400px] min-w-[400px]" : "w-0 min-w-0"}`}>
         {/* Header */}
         <div className="p-4 border-b border-border">
           <button
@@ -550,6 +551,15 @@ export default function TripDetailPage() {
 
       {/* Map */}
       <div className="flex-1 relative">
+        {/* Sidebar toggle button */}
+        <button
+          onClick={() => setSidebarOpen((o) => !o)}
+          className="absolute left-2 top-1/2 -translate-y-1/2 z-20 bg-card border border-border shadow-md rounded-full w-7 h-7 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+          title={sidebarOpen ? "Thu gọn" : "Mở rộng"}
+        >
+          {sidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+        </button>
+
         <MapView
           onMapReady={(map) => { mapRef.current = map; setMapReady(true); }}
           itineraryItems={currentItems}
