@@ -394,6 +394,15 @@ export default function TripDetailPage() {
             </button>
             <div className="flex items-center gap-1">
               <button
+                onClick={() => setLocation(`/trips/${tripId}/budget`)}
+                className="px-2 py-1 rounded text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex items-center gap-1"
+                data-testid="button-view-budget"
+                title="Tổng quan"
+              >
+                <DollarSign className="w-3.5 h-3.5" />
+                Tổng quan
+              </button>
+              <button
                 onClick={() => setShowShareModal(true)}
                 className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                 title="Chia sẻ"
@@ -445,18 +454,6 @@ export default function TripDetailPage() {
               Tuyến đường tham khảo qua OpenRouteService
             </p>
           )}
-
-          {/* Budget button */}
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full mt-3"
-            onClick={() => setLocation(`/trips/${tripId}/budget`)}
-            data-testid="button-view-budget"
-          >
-            <DollarSign className="w-4 h-4 mr-1.5" />
-            View Budget
-          </Button>
         </div>
 
         {/* Day blocks */}
