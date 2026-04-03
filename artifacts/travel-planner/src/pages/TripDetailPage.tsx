@@ -1,16 +1,16 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight, TrainFront, MousePointerClick } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, ChevronLeft, ChevronRight, TrainFront, MousePointerClick, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
-import SavePlaceModal from "@/components/SavePlaceModal";
 import {
   useGetTrip,
   useListSavedPlaces,
   useCreateItineraryItem,
   useDeleteItineraryItem,
   useReorderItineraryItems,
+  useCreateSavedPlace,
   getGetTripQueryKey,
   getListSavedPlacesQueryKey,
 } from "@workspace/api-client-react";
@@ -18,6 +18,9 @@ import type { ItineraryItem, SavedPlace } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { format, parseISO } from "date-fns";
+import { useCurrency } from "@/context/CurrencyContext";
+
+const PLACE_CATEGORIES = ["restaurant", "hotel", "attraction", "shopping", "nature", "transport", "other"];
 
 interface GeocodingFeature {
   id: string;
@@ -43,9 +46,13 @@ export default function TripDetailPage() {
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
   const [clickPinCoords, setClickPinCoords] = useState<{ lng: number; lat: number } | null>(null);
   const [previewFeature, setPreviewFeature] = useState<GeocodingFeature | null>(null);
-  const [saveModalFeature, setSaveModalFeature] = useState<GeocodingFeature | null>(null);
+  const [showSaveForm, setShowSaveForm] = useState(false);
+  const [formName, setFormName] = useState("");
+  const [formCost, setFormCost] = useState("");
+  const [formCategory, setFormCategory] = useState("");
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const { symbol } = useCurrency();
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const itemRefsMap = useRef<Map<number, HTMLDivElement>>(new Map());
   const hasAutoFlownRef = useRef(false);
@@ -94,6 +101,10 @@ export default function TripDetailPage() {
   const dismissPin = useCallback(() => {
     setClickPinCoords(null);
     setPreviewFeature(null);
+    setShowSaveForm(false);
+    setFormName("");
+    setFormCost("");
+    setFormCategory("");
   }, []);
 
   const { data: trip, isLoading } = useGetTrip(tripId, {
@@ -103,6 +114,40 @@ export default function TripDetailPage() {
   const createItemMutation = useCreateItineraryItem();
   const deleteItemMutation = useDeleteItineraryItem();
   const reorderMutation = useReorderItineraryItems();
+  const createPlaceMutation = useCreateSavedPlace();
+
+  const handleSaveFromMap = useCallback(async () => {
+    if (!previewFeature) return;
+    try {
+      const place = await createPlaceMutation.mutateAsync({
+        data: {
+          name: formName || previewFeature.text,
+          address: previewFeature.place_name,
+          latitude: previewFeature.center[1],
+          longitude: previewFeature.center[0],
+          category: formCategory || null,
+          estimatedCost: formCost !== "" ? Number(formCost) : null,
+          note: null,
+          estimatedDuration: null,
+          priority: null,
+          openingHours: null,
+        },
+      });
+      queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
+      if (place?.id) {
+        await createItemMutation.mutateAsync({
+          tripId,
+          dayNumber: activeDay,
+          data: { savedPlaceId: place.id },
+        });
+        queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+      }
+      dismissPin();
+      toast({ title: "Đã lưu và thêm vào lịch trình!", description: `Thêm vào Day ${activeDay} thành công.` });
+    } catch {
+      toast({ title: "Lỗi khi lưu địa điểm", variant: "destructive" });
+    }
+  }, [previewFeature, formName, formCost, formCategory, createPlaceMutation, createItemMutation, tripId, activeDay, queryClient, dismissPin, toast]);
 
   useEffect(() => {
     if (!mapReady || !trip || hasAutoFlownRef.current) return;
@@ -317,7 +362,7 @@ export default function TripDetailPage() {
             {totalCost > 0 && (
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
                 <DollarSign className="w-3.5 h-3.5" />
-                ${totalCost.toFixed(0)}
+                {symbol}{totalCost.toFixed(0)}
               </span>
             )}
           </div>
@@ -375,7 +420,7 @@ export default function TripDetailPage() {
                       {(item.estimatedCost ?? item.place?.estimatedCost) && (
                         <span className="text-xs text-muted-foreground flex items-center gap-0.5">
                           <DollarSign className="w-3 h-3" />
-                          ${item.estimatedCost ?? item.place?.estimatedCost}
+                          {symbol}{item.estimatedCost ?? item.place?.estimatedCost}
                         </span>
                       )}
                     </div>
@@ -441,30 +486,106 @@ export default function TripDetailPage() {
 
         {/* Place preview card — bottom-right of map */}
         {previewFeature && !isReverseGeocoding && (
-          <div className="absolute bottom-4 right-4 w-72 bg-card border border-border rounded-xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 duration-200">
-            <div className="p-3.5">
-              <div className="flex items-start justify-between gap-2 mb-0.5">
-                <p className="text-sm font-semibold text-foreground leading-snug flex-1 line-clamp-2">
+          <div className="absolute bottom-4 right-4 w-76 bg-card border border-border rounded-xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 duration-200" style={{ width: "300px" }}>
+            {/* Header */}
+            <div className="flex items-start justify-between gap-2 px-3.5 pt-3.5 pb-1">
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold text-foreground leading-snug line-clamp-1">
                   {previewFeature.text}
                 </p>
-                <button
-                  onClick={dismissPin}
-                  className="shrink-0 p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5 rotate-45" />
-                </button>
+                <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
+                  {previewFeature.place_name}
+                </p>
               </div>
-              <p className="text-xs text-muted-foreground line-clamp-2 mb-3">
-                {previewFeature.place_name}
-              </p>
               <button
-                onClick={() => setSaveModalFeature(previewFeature)}
-                className="w-full bg-primary text-primary-foreground text-sm font-medium py-2 rounded-lg hover:bg-primary/90 transition-colors flex items-center justify-center gap-1.5"
+                onClick={dismissPin}
+                className="shrink-0 p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors mt-0.5"
               >
-                <MapPin className="w-3.5 h-3.5" />
-                Lưu địa điểm
+                <Plus className="w-3.5 h-3.5 rotate-45" />
               </button>
             </div>
+
+            {!showSaveForm ? (
+              /* Preview mode */
+              <div className="px-3.5 pb-3.5 pt-2">
+                <button
+                  onClick={() => {
+                    setFormName(previewFeature.text);
+                    setFormCost("");
+                    setFormCategory("");
+                    setShowSaveForm(true);
+                  }}
+                  className="w-full bg-primary text-primary-foreground text-sm font-medium py-2 rounded-lg hover:bg-primary/90 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  Lưu địa điểm
+                </button>
+              </div>
+            ) : (
+              /* Inline save form */
+              <div className="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-border mt-1">
+                {/* Name */}
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Tên</label>
+                  <input
+                    type="text"
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    className="mt-1 w-full text-sm border border-border rounded-md px-2.5 py-1.5 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+                {/* Category */}
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Loại</label>
+                  <div className="relative mt-1">
+                    <select
+                      value={formCategory}
+                      onChange={(e) => setFormCategory(e.target.value)}
+                      className="w-full text-sm border border-border rounded-md px-2.5 py-1.5 bg-background text-foreground appearance-none focus:outline-none focus:ring-1 focus:ring-primary pr-7"
+                    >
+                      <option value="">-- Chọn loại --</option>
+                      {PLACE_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>
+                      ))}
+                    </select>
+                    <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+                  </div>
+                </div>
+                {/* Estimated cost */}
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Chi phí dự kiến ({symbol})</label>
+                  <div className="relative mt-1">
+                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{symbol}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={formCost}
+                      onChange={(e) => setFormCost(e.target.value)}
+                      className="w-full text-sm border border-border rounded-md pl-7 pr-2.5 py-1.5 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
+                </div>
+                {/* Buttons */}
+                <div className="flex gap-2 pt-0.5">
+                  <button
+                    onClick={() => setShowSaveForm(false)}
+                    className="flex-1 text-sm border border-border rounded-lg py-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                  >
+                    Quay lại
+                  </button>
+                  <button
+                    onClick={handleSaveFromMap}
+                    disabled={createPlaceMutation.isPending || createItemMutation.isPending}
+                    className="flex-1 bg-primary text-primary-foreground text-sm font-medium py-1.5 rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center justify-center gap-1"
+                  >
+                    {(createPlaceMutation.isPending || createItemMutation.isPending) ? (
+                      <><div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />Đang lưu...</>
+                    ) : "Lưu ngay"}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -514,37 +635,6 @@ export default function TripDetailPage() {
         </div>
       )}
 
-      {/* Save place modal — opened from preview card */}
-      {saveModalFeature && (
-        <SavePlaceModal
-          feature={saveModalFeature}
-          onClose={() => setSaveModalFeature(null)}
-          onSaved={async (place) => {
-            setSaveModalFeature(null);
-            dismissPin();
-            queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
-            if (place?.id) {
-              try {
-                await createItemMutation.mutateAsync({
-                  tripId,
-                  dayNumber: activeDay,
-                  data: { savedPlaceId: place.id },
-                });
-                queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
-                toast({
-                  title: "Đã lưu và thêm vào lịch trình!",
-                  description: `Địa điểm đã được thêm vào Day ${activeDay}.`,
-                });
-              } catch {
-                toast({
-                  title: "Địa điểm đã lưu",
-                  description: "Không thể thêm vào lịch trình tự động. Dùng \"Add Place\" để thêm thủ công.",
-                });
-              }
-            }
-          }}
-        />
-      )}
     </div>
   );
 }
