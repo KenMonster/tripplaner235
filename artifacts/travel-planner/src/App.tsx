@@ -1,4 +1,4 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -24,10 +24,13 @@ function AppRoutes() {
       <Navbar />
       <div className="flex-1 overflow-hidden">
         <Switch>
-          <Route path="/" component={HomePage} />
+          <Route path="/">
+            <Redirect to="/trips" />
+          </Route>
           <Route path="/trips" component={TripsPage} />
           <Route path="/trips/:id/budget" component={BudgetPage} />
           <Route path="/trips/:id" component={TripDetailPage} />
+          <Route path="/explore" component={HomePage} />
           <Route component={NotFound} />
         </Switch>
       </div>
