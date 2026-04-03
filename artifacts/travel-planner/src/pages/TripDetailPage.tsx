@@ -578,7 +578,7 @@ export default function TripDetailPage() {
                   onClick={() => {
                     setFormName(previewFeature.text);
                     setFormCost("");
-                    setFormCategory("");
+                    setFormTagIds([]);
                     setShowSaveForm(true);
                   }}
                   className="w-full bg-primary text-primary-foreground text-sm font-medium py-2 rounded-lg hover:bg-primary/90 transition-colors flex items-center justify-center gap-1.5"
