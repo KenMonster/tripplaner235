@@ -86,8 +86,19 @@ export default function TripDetailPage() {
 
   const handleMarkerClick = useCallback((item: ItineraryItem) => {
     setSelectedItemId(item.id);
+    // Scroll into view in sidebar (if visible)
     const el = itemRefsMap.current.get(item.id);
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    // Open edit card
+    const place = item.place as SavedPlace;
+    if (place) {
+      setEditingPlace(place);
+      setEditFormTagIds(place.tags?.map((t) => t.id) ?? []);
+      setEditFormCost(place.estimatedCost != null ? String(place.estimatedCost) : "");
+      setClickPinCoords(null);
+      setPreviewFeature(null);
+      setShowSaveForm(false);
+    }
   }, []);
 
   const handleMapClick = useCallback(async ({ lng, lat }: { lng: number; lat: number }) => {
