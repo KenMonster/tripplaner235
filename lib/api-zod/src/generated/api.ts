@@ -21,6 +21,7 @@ export const TagItem = zod.object({
   id: zod.number(),
   name: zod.string(),
   color: zod.string(),
+  icon: zod.string().nullish(),
   createdAt: zod.coerce.date(),
 });
 
@@ -35,6 +36,7 @@ export const ListTagsResponse = zod.array(TagItem);
 export const CreateTagBody = zod.object({
   name: zod.string().min(1),
   color: zod.string().min(1),
+  icon: zod.string().optional(),
 });
 
 export const CreateTagResponse = TagItem;
@@ -47,6 +49,7 @@ export const UpdateTagParams = zod.object({ id: zod.coerce.number() });
 export const UpdateTagBody = zod.object({
   name: zod.string().min(1).optional(),
   color: zod.string().min(1).optional(),
+  icon: zod.string().optional(),
 });
 
 export const UpdateTagResponse = TagItem;

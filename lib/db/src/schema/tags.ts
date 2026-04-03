@@ -6,6 +6,7 @@ export const tagsTable = pgTable("tags", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   color: text("color").notNull().default("#6366f1"),
+  icon: text("icon"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -10,6 +10,7 @@ import {
   useUpdateTag,
   useDeleteTag,
 } from "@workspace/api-client-react";
+import { SUGGESTED_ICONS, getTagIcon } from "@/lib/tag-icons";
 
 const TAG_COLORS = [
   "#ef4444", "#f97316", "#f59e0b", "#eab308",
@@ -30,9 +31,13 @@ export default function SettingsPage() {
 
   const [newTagName, setNewTagName] = useState("");
   const [newTagColor, setNewTagColor] = useState(TAG_COLORS[6]);
+  const [newTagIcon, setNewTagIcon] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [editColor, setEditColor] = useState("");
+  const [editIcon, setEditIcon] = useState("");
+  const [showNewIconPicker, setShowNewIconPicker] = useState(false);
+  const [showEditIconPicker, setShowEditIconPicker] = useState(false);
 
   async function handleLogout() {
     await signOut();
@@ -41,20 +46,31 @@ export default function SettingsPage() {
 
   async function handleCreateTag() {
     if (!newTagName.trim()) return;
-    await createTagMutation.mutateAsync({ name: newTagName.trim(), color: newTagColor });
+    await createTagMutation.mutateAsync({
+      name: newTagName.trim(),
+      color: newTagColor,
+      icon: newTagIcon || undefined,
+    });
     setNewTagName("");
     setNewTagColor(TAG_COLORS[6]);
+    setNewTagIcon("");
+    setShowNewIconPicker(false);
   }
 
-  function startEdit(tag: { id: number; name: string; color: string }) {
+  function startEdit(tag: { id: number; name: string; color: string; icon?: string | null }) {
     setEditingId(tag.id);
     setEditName(tag.name);
     setEditColor(tag.color);
+    setEditIcon(tag.icon ?? "");
+    setShowEditIconPicker(false);
   }
 
   async function handleUpdateTag() {
     if (!editingId || !editName.trim()) return;
-    await updateTagMutation.mutateAsync({ id: editingId, body: { name: editName.trim(), color: editColor } });
+    await updateTagMutation.mutateAsync({
+      id: editingId,
+      body: { name: editName.trim(), color: editColor, icon: editIcon || undefined },
+    });
     setEditingId(null);
   }
 
@@ -163,6 +179,37 @@ export default function SettingsPage() {
                             </button>
                           ))}
                         </div>
+                        {/* Icon picker */}
+                        <div>
+                          <button
+                            onClick={() => setShowEditIconPicker((v) => !v)}
+                            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                          >
+                            <span className="text-base">{editIcon || getTagIcon({ name: editName, icon: null })}</span>
+                            <span>Chọn icon {showEditIconPicker ? "▲" : "▼"}</span>
+                          </button>
+                          {showEditIconPicker && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {SUGGESTED_ICONS.map((emoji) => (
+                                <button
+                                  key={emoji}
+                                  onClick={() => { setEditIcon(emoji); setShowEditIconPicker(false); }}
+                                  className={`text-lg w-8 h-8 flex items-center justify-center rounded hover:bg-muted transition-colors ${editIcon === emoji ? "bg-primary/10 ring-1 ring-primary" : ""}`}
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
+                              {editIcon && (
+                                <button
+                                  onClick={() => setEditIcon("")}
+                                  className="text-xs px-2 h-8 rounded hover:bg-muted text-muted-foreground transition-colors"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                         <div className="flex gap-2">
                           <Button size="sm" onClick={handleUpdateTag} disabled={updateTagMutation.isPending} className="text-xs h-7 px-3">
                             Lưu
@@ -175,6 +222,7 @@ export default function SettingsPage() {
                     ) : (
                       /* Display mode */
                       <div className="flex items-center gap-3">
+                        <span className="text-xl shrink-0">{getTagIcon(tag)}</span>
                         <span
                           style={{ background: tag.color + "22", color: tag.color, borderColor: tag.color + "55" }}
                           className="text-xs font-medium px-2.5 py-1 rounded-full border flex-1 max-w-fit"
@@ -226,7 +274,7 @@ export default function SettingsPage() {
                 </button>
               </div>
               {/* Color picker */}
-              <div className="flex flex-wrap gap-1.5 items-center">
+              <div className="flex flex-wrap gap-1.5 items-center mb-2">
                 {TAG_COLORS.map((color) => (
                   <button
                     key={color}
@@ -240,6 +288,39 @@ export default function SettingsPage() {
                   </button>
                 ))}
               </div>
+              {/* Icon picker */}
+              <div className="mb-2">
+                <button
+                  onClick={() => setShowNewIconPicker((v) => !v)}
+                  className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <span className="text-base">
+                    {newTagIcon || (newTagName ? getTagIcon({ name: newTagName, icon: null }) : "📍")}
+                  </span>
+                  <span>Chọn icon {showNewIconPicker ? "▲" : "▼"}</span>
+                </button>
+                {showNewIconPicker && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {SUGGESTED_ICONS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        onClick={() => { setNewTagIcon(emoji); setShowNewIconPicker(false); }}
+                        className={`text-lg w-8 h-8 flex items-center justify-center rounded hover:bg-muted transition-colors ${newTagIcon === emoji ? "bg-primary/10 ring-1 ring-primary" : ""}`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                    {newTagIcon && (
+                      <button
+                        onClick={() => setNewTagIcon("")}
+                        className="text-xs px-2 h-8 rounded hover:bg-muted text-muted-foreground transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
               {/* Preview */}
               {newTagName.trim() && (
                 <div className="mt-2">
@@ -247,6 +328,7 @@ export default function SettingsPage() {
                     style={{ background: newTagColor + "22", color: newTagColor, borderColor: newTagColor + "55" }}
                     className="text-xs font-medium px-2.5 py-1 rounded-full border inline-flex items-center gap-1"
                   >
+                    <span>{newTagIcon || getTagIcon({ name: newTagName, icon: null })}</span>
                     {newTagName.trim()}
                   </span>
                 </div>

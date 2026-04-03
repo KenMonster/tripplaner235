@@ -3,6 +3,7 @@ import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { Map as MapIcon } from "lucide-react";
 import type { SavedPlace, ItineraryItem } from "@workspace/api-client-react";
+import { getTagIcon } from "@/lib/tag-icons";
 
 mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN;
 
@@ -165,12 +166,19 @@ export default function MapView({
 
     if (placesWithCoords.length === 0) return;
 
-    // Add numbered markers
+    // Add emoji markers
     placesWithCoords.forEach((item, idx) => {
       if (!item.place) return;
+      const firstTag = item.place.tags?.[0];
+      const icon = firstTag ? getTagIcon(firstTag) : null;
       const el = document.createElement("div");
-      el.className = "numbered-marker";
-      el.textContent = String(idx + 1);
+      if (icon) {
+        el.className = "emoji-marker";
+        el.textContent = icon;
+      } else {
+        el.className = "numbered-marker";
+        el.textContent = String(idx + 1);
+      }
       el.title = item.place.name ?? "";
       el.style.cursor = "pointer";
       el.addEventListener("click", (e) => {

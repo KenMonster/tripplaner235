@@ -3,6 +3,7 @@ import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
 import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2, Link2, ChevronLeft, ChevronRight, Search, X, Loader2 } from "lucide-react";
 import { fmtCost } from "@/lib/utils";
+import { getTagIcon } from "@/lib/tag-icons";
 import { Button } from "@/components/ui/button";
 import MapView from "@/components/MapView";
 import ShareModal from "@/components/ShareModal";
@@ -707,11 +708,23 @@ export default function TripDetailPage() {
                 >
                   <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
                     <GripVertical className="w-4 h-4 text-muted-foreground/50" />
-                    <span className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
-                      isSelected ? "bg-primary text-primary-foreground ring-2 ring-primary/30" : "bg-primary text-primary-foreground"
-                    }`}>
-                      {idx + 1}
-                    </span>
+                    {(() => {
+                      const firstTag = item.place?.tags?.[0];
+                      const icon = firstTag ? getTagIcon(firstTag) : null;
+                      return icon ? (
+                        <span className={`w-7 h-7 rounded-full flex items-center justify-center text-base bg-white shrink-0 shadow-sm border ${
+                          isSelected ? "border-primary ring-2 ring-primary/20" : "border-border"
+                        }`}>
+                          {icon}
+                        </span>
+                      ) : (
+                        <span className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                          isSelected ? "bg-primary text-primary-foreground ring-2 ring-primary/30" : "bg-primary text-primary-foreground"
+                        }`}>
+                          {idx + 1}
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-foreground truncate">{item.place?.name ?? item.customName ?? "Place"}</p>
