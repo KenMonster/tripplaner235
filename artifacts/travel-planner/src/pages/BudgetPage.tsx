@@ -299,8 +299,7 @@ export default function BudgetPage() {
             <p className="text-primary-foreground/70 text-xs font-medium mb-1">Tổng dự kiến</p>
             <p className="text-lg font-bold leading-tight break-all">{fmtCost(grandTotal, symbol)}</p>
             <p className="text-primary-foreground/60 text-[11px] mt-1 leading-snug">
-              lịch trình {fmtCost(itineraryCost, symbol)}<br />
-              + cố định {fmtCost(fixedCostTotal, symbol)}
+              cho cả chuyến đi
             </p>
           </div>
 
