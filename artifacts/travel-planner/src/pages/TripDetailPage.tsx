@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import { useParams, useLocation } from "wouter";
-import { ArrowLeft, Plus, Trash2, GripVertical, Car, PersonStanding, Bike, DollarSign, Clock, MapPin, TrainFront, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2, Link2, ChevronLeft, ChevronRight, Search, X, Loader2 } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, GripVertical, DollarSign, Clock, MapPin, MousePointerClick, Tag as TagIcon, PanelLeftClose, PanelLeftOpen, Share2, Link2, ChevronLeft, ChevronRight, Search, X, Loader2 } from "lucide-react";
 import { fmtCost } from "@/lib/utils";
 import { getTagIcon } from "@/lib/tag-icons";
 import { Button } from "@/components/ui/button";
@@ -537,38 +537,6 @@ export default function TripDetailPage() {
           <p className="text-xs text-muted-foreground mt-0.5">
             {format(parseISO(trip.startDate), "MMM d")} — {format(parseISO(trip.endDate), "MMM d, yyyy")} · {trip.totalDays} days
           </p>
-
-          {/* Route mode */}
-          <div className="flex gap-1 mt-3">
-            {([
-              { mode: "driving", Icon: Car, label: "Xe hơi" },
-              { mode: "walking", Icon: PersonStanding, label: "Đi bộ" },
-              { mode: "cycling", Icon: Bike, label: "Xe đạp" },
-              { mode: "transit", Icon: TrainFront, label: "Tàu điện" },
-            ] as { mode: RouteMode; Icon: React.ElementType; label: string }[]).map(({ mode, Icon, label }) => (
-              <button
-                key={mode}
-                className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-md text-[10px] font-medium transition-colors ${
-                  routeMode === mode
-                    ? mode === "transit"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-primary text-primary-foreground"
-                    : "bg-muted text-muted-foreground hover:text-foreground"
-                }`}
-                onClick={() => setRouteMode(mode)}
-                data-testid={`button-mode-${mode}`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {label}
-              </button>
-            ))}
-          </div>
-          {routeMode === "transit" && (
-            <p className="text-[10px] text-muted-foreground mt-1.5 flex items-center gap-1">
-              <TrainFront className="w-3 h-3 text-emerald-600" />
-              Tuyến đường tham khảo qua OpenRouteService
-            </p>
-          )}
 
           {/* Unified search bar */}
           <div className="relative mt-3">
