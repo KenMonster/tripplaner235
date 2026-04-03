@@ -198,6 +198,13 @@ export default function TripDetailPage() {
   }, [editingPlace, editFormCost, editFormTagIds, updatePlaceMutation, setPlaceTagsMutation, queryClient, tripId, dismissEdit, toast]);
 
   useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const timer = setTimeout(() => { map.resize(); }, 310);
+    return () => clearTimeout(timer);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
     if (!mapReady || !trip || hasAutoFlownRef.current) return;
     const map = mapRef.current;
     if (!map) return;
