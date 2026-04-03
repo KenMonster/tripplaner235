@@ -61,6 +61,7 @@ export default function TripDetailPage() {
   const [editFormTagIds, setEditFormTagIds] = useState<number[]>([]);
   const [editFormCost, setEditFormCost] = useState("");
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
+  const [isQuickAdding, setIsQuickAdding] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -161,6 +162,47 @@ export default function TripDetailPage() {
   const { data: allTags = [] } = useListTags();
   const setPlaceTagsMutation = useSetPlaceTags();
   const updatePlaceMutation = useUpdateSavedPlace();
+
+  const handleMapDoubleClick = useCallback(async ({ lng, lat }: { lng: number; lat: number }) => {
+    if (isQuickAdding) return;
+    setIsQuickAdding(true);
+    setClickPinCoords(null);
+    setPreviewFeature(null);
+    try {
+      const token = import.meta.env.VITE_MAPBOX_TOKEN;
+      const res = await fetch(
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?access_token=${token}&limit=1`
+      );
+      const data = await res.json();
+      const feature = data.features?.[0];
+      const name: string = feature?.text ?? `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      const address: string = feature?.place_name ?? `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      const place = await createPlaceMutation.mutateAsync({
+        data: { name, address, latitude: lat, longitude: lng, estimatedCost: null, note: null, estimatedDuration: null, priority: null, openingHours: null },
+      });
+      if (place?.id) {
+        await createItemMutation.mutateAsync({ tripId, dayNumber: activeDay, data: { savedPlaceId: place.id } });
+        queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+        queryClient.invalidateQueries({ queryKey: getListSavedPlacesQueryKey() });
+        toast({ title: `Đã thêm "${name}" vào Day ${activeDay}` });
+      }
+    } catch {
+      toast({ title: "Không thể thêm địa điểm", variant: "destructive" });
+    } finally {
+      setIsQuickAdding(false);
+    }
+  }, [isQuickAdding, createPlaceMutation, createItemMutation, tripId, activeDay, queryClient, toast]);
+
+  const handleMarkerDoubleClick = useCallback(async (item: ItineraryItem) => {
+    try {
+      await deleteItemMutation.mutateAsync({ tripId, itemId: item.id });
+      queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+      if (selectedItemId === item.id) setSelectedItemId(null);
+      toast({ title: `Đã xóa "${item.place?.name ?? "địa điểm"}" khỏi lịch trình` });
+    } catch {
+      toast({ title: "Không thể xóa địa điểm", variant: "destructive" });
+    }
+  }, [deleteItemMutation, tripId, queryClient, selectedItemId, toast]);
 
   const handleSaveFromMap = useCallback(async () => {
     if (!previewFeature) return;
@@ -807,15 +849,25 @@ export default function TripDetailPage() {
           routeMode={routeMode}
           showRoute={currentItems.length >= 2}
           onItineraryMarkerClick={handleMarkerClick}
+          onItineraryMarkerDoubleClick={handleMarkerDoubleClick}
           onMapClick={handleMapClick}
+          onMapDoubleClick={handleMapDoubleClick}
           clickPinCoords={clickPinCoords}
         />
 
-        {/* Click-to-save hint — only when no pin */}
-        {!clickPinCoords && !isReverseGeocoding && (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/60 backdrop-blur-sm text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 pointer-events-none">
-            <MousePointerClick className="w-3.5 h-3.5" />
-            Click bản đồ để lưu địa điểm
+        {/* Quick-adding loading overlay */}
+        {isQuickAdding && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-card border border-border shadow-lg text-sm px-4 py-2 rounded-full flex items-center gap-2 z-10">
+            <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+            Đang thêm địa điểm...
+          </div>
+        )}
+
+        {/* Click-to-save hint — only when no pin and not loading */}
+        {!clickPinCoords && !isReverseGeocoding && !isQuickAdding && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/60 backdrop-blur-sm text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-2 pointer-events-none">
+            <MousePointerClick className="w-3.5 h-3.5 shrink-0" />
+            <span>Click để ghim · Double-click để thêm nhanh · Double-click marker để xóa</span>
           </div>
         )}
 

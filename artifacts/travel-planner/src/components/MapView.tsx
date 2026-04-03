@@ -14,10 +14,33 @@ interface MapViewProps {
   selectedPlace?: SavedPlace | null;
   onPlaceMarkerClick?: (place: SavedPlace) => void;
   onItineraryMarkerClick?: (item: ItineraryItem) => void;
+  onItineraryMarkerDoubleClick?: (item: ItineraryItem) => void;
   routeMode?: "driving" | "walking" | "cycling" | "transit";
   showRoute?: boolean;
   onMapClick?: (coords: { lng: number; lat: number }) => void;
+  onMapDoubleClick?: (coords: { lng: number; lat: number }) => void;
   clickPinCoords?: { lng: number; lat: number } | null;
+}
+
+function bezierLine(
+  a: [number, number],
+  b: [number, number],
+  curvature = 0.18,
+  steps = 40,
+): [number, number][] {
+  const mx = (a[0] + b[0]) / 2;
+  const my = (a[1] + b[1]) / 2;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const cx = mx - dy * curvature;
+  const cy = my + dx * curvature;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    pts.push([u * u * a[0] + 2 * u * t * cx + t * t * b[0], u * u * a[1] + 2 * u * t * cy + t * t * b[1]]);
+  }
+  return pts;
 }
 
 export default function MapView({
@@ -27,9 +50,10 @@ export default function MapView({
   selectedPlace,
   onPlaceMarkerClick,
   onItineraryMarkerClick,
-  routeMode = "driving",
+  onItineraryMarkerDoubleClick,
   showRoute = false,
   onMapClick,
+  onMapDoubleClick,
   clickPinCoords,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -38,12 +62,17 @@ export default function MapView({
   const routeMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const clickPinRef = useRef<mapboxgl.Marker | null>(null);
   const onItineraryMarkerClickRef = useRef(onItineraryMarkerClick);
+  const onItineraryMarkerDoubleClickRef = useRef(onItineraryMarkerDoubleClick);
   const onMapClickRef = useRef(onMapClick);
+  const onMapDoubleClickRef = useRef(onMapDoubleClick);
+  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [webGLError, setWebGLError] = useState(false);
   const [mapLoaded, setMapLoaded] = useState(false);
 
   useEffect(() => { onItineraryMarkerClickRef.current = onItineraryMarkerClick; }, [onItineraryMarkerClick]);
+  useEffect(() => { onItineraryMarkerDoubleClickRef.current = onItineraryMarkerDoubleClick; }, [onItineraryMarkerDoubleClick]);
   useEffect(() => { onMapClickRef.current = onMapClick; }, [onMapClick]);
+  useEffect(() => { onMapDoubleClickRef.current = onMapDoubleClick; }, [onMapDoubleClick]);
 
   const clearMarkers = useCallback(() => {
     markersRef.current.forEach((m) => m.remove());
@@ -87,7 +116,18 @@ export default function MapView({
     });
 
     map.on("click", (e) => {
-      onMapClickRef.current?.({ lng: e.lngLat.lng, lat: e.lngLat.lat });
+      if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+      const coords = { lng: e.lngLat.lng, lat: e.lngLat.lat };
+      clickTimerRef.current = setTimeout(() => {
+        onMapClickRef.current?.(coords);
+        clickTimerRef.current = null;
+      }, 260);
+    });
+
+    map.on("dblclick", (e) => {
+      if (clickTimerRef.current) { clearTimeout(clickTimerRef.current); clickTimerRef.current = null; }
+      e.preventDefault();
+      onMapDoubleClickRef.current?.({ lng: e.lngLat.lng, lat: e.lngLat.lat });
     });
 
     map.on("error", () => {});
@@ -95,6 +135,7 @@ export default function MapView({
     return () => {
       clearMarkers();
       clearRouteMarkers();
+      if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
       map.remove();
       mapRef.current = null;
       setMapLoaded(false);
@@ -150,13 +191,13 @@ export default function MapView({
     map.flyTo({ center: [clickPinCoords.lng, clickPinCoords.lat], zoom: Math.max(map.getZoom(), 12), duration: 600 });
   }, [clickPinCoords]);
 
-  // Route + numbered markers for itinerary
+  // Curved route lines + emoji markers for itinerary
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoaded) return;
     clearRouteMarkers();
 
-    // Remove old route layer/source
+    // Remove old route layers/sources
     if (map.getLayer("route-line")) map.removeLayer("route-line");
     if (map.getSource("route")) map.removeSource("route");
 
@@ -166,7 +207,7 @@ export default function MapView({
 
     if (placesWithCoords.length === 0) return;
 
-    // Add emoji markers
+    // Add emoji/numbered markers
     placesWithCoords.forEach((item, idx) => {
       if (!item.place) return;
       const firstTag = item.place.tags?.[0];
@@ -184,6 +225,11 @@ export default function MapView({
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         onItineraryMarkerClickRef.current?.(item);
+      });
+      el.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        onItineraryMarkerDoubleClickRef.current?.(item);
       });
       const marker = new mapboxgl.Marker({ element: el })
         .setLngLat([item.place.longitude, item.place.latitude])
@@ -205,69 +251,41 @@ export default function MapView({
       });
     }
 
-    // Fetch route if 2+ places
+    // Draw Bezier curved lines between consecutive places
     if (!showRoute || placesWithCoords.length < 2) return;
 
-    const drawRoute = (geometry: unknown, color: string, dashArray?: number[]) => {
-      if (!map.loaded()) return;
-      if (map.getLayer("route-line")) map.removeLayer("route-line");
-      if (map.getSource("route")) map.removeSource("route");
-      map.addSource("route", {
-        type: "geojson",
-        data: { type: "Feature", properties: {}, geometry } as GeoJSON.Feature,
-      });
-      map.addLayer({
-        id: "route-line",
-        type: "line",
-        source: "route",
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: {
-          "line-color": color,
-          "line-width": 4,
-          "line-opacity": 0.85,
-          ...(dashArray ? { "line-dasharray": dashArray } : {}),
-        },
-      });
-    };
-
-    if (routeMode === "transit") {
-      // OpenRouteService – public-transit approximation (wheelchair-accessible walking segments)
-      const orsKey = import.meta.env.VITE_ORS_API_KEY;
-      const coordinates = placesWithCoords.map((item) => [item.place!.longitude, item.place!.latitude]);
-      fetch("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: orsKey,
-        },
-        body: JSON.stringify({ coordinates }),
-      })
-        .then((r) => r.json())
-        .then((data) => {
-          const geometry = data?.features?.[0]?.geometry;
-          if (!geometry) return;
-          drawRoute(geometry, "hsl(150, 60%, 35%)", [3, 3]);
-        })
-        .catch(() => {});
-    } else {
-      // Mapbox Directions
-      const coords = placesWithCoords
-        .map((item) => `${item.place!.longitude},${item.place!.latitude}`)
-        .join(";");
-      const token = import.meta.env.VITE_MAPBOX_TOKEN;
-      const profile = routeMode === "cycling" ? "cycling" : routeMode === "walking" ? "walking" : "driving";
-      const url = `https://api.mapbox.com/directions/v5/mapbox/${profile}/${coords}?geometries=geojson&overview=full&access_token=${token}`;
-
-      fetch(url)
-        .then((r) => r.json())
-        .then((data) => {
-          const route = data?.routes?.[0];
-          if (!route) return;
-          drawRoute(route.geometry, "hsl(214, 80%, 32%)");
-        })
-        .catch(() => {});
+    const allSegments: [number, number][][] = [];
+    for (let i = 0; i < placesWithCoords.length - 1; i++) {
+      const a = placesWithCoords[i].place!;
+      const b = placesWithCoords[i + 1].place!;
+      allSegments.push(bezierLine([a.longitude, a.latitude], [b.longitude, b.latitude]));
     }
-  }, [mapLoaded, itineraryItems, routeMode, showRoute, clearRouteMarkers]);
+
+    map.addSource("route", {
+      type: "geojson",
+      data: {
+        type: "Feature",
+        properties: {},
+        geometry: {
+          type: "MultiLineString",
+          coordinates: allSegments,
+        },
+      } as GeoJSON.Feature,
+    });
+
+    map.addLayer({
+      id: "route-line",
+      type: "line",
+      source: "route",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": "hsl(214, 80%, 32%)",
+        "line-width": 3,
+        "line-opacity": 0.8,
+        "line-dasharray": [1, 0],
+      },
+    });
+  }, [mapLoaded, itineraryItems, showRoute, clearRouteMarkers]);
 
   if (webGLError) {
     return (
